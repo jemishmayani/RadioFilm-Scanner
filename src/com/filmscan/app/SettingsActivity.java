@@ -64,6 +64,7 @@ public final class SettingsActivity extends BaseActivity {
         final int[] mpVals = {0, 24, 12};
         choice(R.drawable.ic_full, "Output size", new String[]{"Full resolution", "Up to 24 MP", "Up to 12 MP (smaller files)"}, mpVals,
                 new Getter() { public int get() { return prefs.maxMp(); } }, new Setter() { public void set(int v) { prefs.maxMp(v); } });
+        autoDeleteRow();
         final int[] qVals = {100, 95, 85};
         choice(R.drawable.ic_tune, "JPEG quality", new String[]{"Maximum (100)", "High (95)", "Compact (85)"}, qVals,
                 new Getter() { public int get() { return prefs.quality(); } }, new Setter() { public void set(int v) { prefs.quality(v); } });
@@ -107,6 +108,10 @@ public final class SettingsActivity extends BaseActivity {
         toggle(R.drawable.ic_volume, "Shutter sound", null, prefs.sound(), new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton c, boolean v) { prefs.sound(v); }
         });
+        toggle(R.drawable.ic_volume, "Volume buttons take the photo", "Press volume up or down to scan, for a steadier shot", prefs.volumeShutter(),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton c, boolean v) { prefs.volumeShutter(v); }
+                });
         choice(R.drawable.ic_rotate, "Viewfinder rotation",
                 new String[]{"Automatic (recommended)", "Turn 90\u00b0", "Turn 180\u00b0", "Turn 270\u00b0"}, new int[]{0, 1, 2, 3},
                 new Getter() { public int get() { return prefs.previewFix(); } },
@@ -362,6 +367,65 @@ public final class SettingsActivity extends BaseActivity {
     }
 
     // ------------------------------------------------------------------ row builders
+
+    /**
+     * Settings > Saving > Auto-delete old scans. Choosing a period that already covers some scans
+     * asks first, naming how many will be deleted now.
+     */
+    private void autoDeleteRow() {
+        final int[] vals = AutoDelete.CHOICES;
+        final String[] labels = new String[vals.length];
+        for (int i = 0; i < vals.length; i++) labels[i] = AutoDelete.label(vals[i]);
+        final LinearLayout r = row(R.drawable.ic_delete, "Auto-delete old scans", AutoDelete.label(prefs.autoDeleteDays()));
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("Auto-delete old scans")
+                        .setSingleChoiceItems(labels, Math.max(0, indexOf(vals, prefs.autoDeleteDays())), new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                d.dismiss();
+                                chooseAutoDelete(vals[which], r);
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            }
+        });
+    }
+
+    private void chooseAutoDelete(final int days, final LinearLayout r) {
+        final App app = App.get();
+        final java.util.List<SavedStore.Entry> now = app.saved().expired(days, prefs.editingId(), System.currentTimeMillis());
+        Runnable apply = new Runnable() {
+            @Override
+            public void run() {
+                prefs.autoDeleteDays(days);
+                TextView val = valueOf(r);
+                val.setText(AutoDelete.label(days));
+                val.setVisibility(View.VISIBLE);
+                if (days > 0 && !now.isEmpty()) {
+                    int n = app.saved().deleteExpired(days, prefs.editingId(), System.currentTimeMillis());
+                    app.notifySaved();
+                    toast(n + (n == 1 ? " old scan deleted" : " old scans deleted"));
+                }
+            }
+        };
+        if (days <= 0 || now.isEmpty()) { apply.run(); return; }
+        final Runnable go = apply;
+        new AlertDialog.Builder(this)
+                .setTitle("Delete " + now.size() + (now.size() == 1 ? " scan" : " scans") + " now?")
+                .setMessage(now.size() + (now.size() == 1 ? " saved scan was" : " saved scans were") + " last saved more than "
+                        + (days == 365 ? "a year" : days + " days") + " ago and will be deleted from this app now. From then on, scans are deleted "
+                        + "automatically when they reach that age.\n\nFiles you exported to your Gallery or Downloads are not affected. "
+                        + "This cannot be undone. To keep a copy, use Export scans first.")
+                .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { go.run(); }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
 
     private interface Getter { int get(); }
 

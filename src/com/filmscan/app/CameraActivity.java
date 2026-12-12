@@ -39,6 +39,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.util.Size;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.Surface;
@@ -111,6 +112,10 @@ public final class CameraActivity extends BaseActivity {
     private volatile ImageReader reader;
     private CaptureRequest.Builder previewBuilder;
     private Surface previewSurface;
+    private SurfaceTexture previewSurfaceTex;   // the texture previewSurface was made from
+    /** Counts viewfinder resizes; a resize after the feed was set up can leave the picture stretched. */
+    private volatile int surfaceResizes;
+    private int sessionRebuilds;                 // automatic feed restarts since the camera opened
     private String cameraId;
     private Size previewSize, jpegSize, jpegStdSize;
     private boolean usingHighRes, opening;
@@ -386,6 +391,7 @@ public final class CameraActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        app.autoDeleteSoon();
         if (!addMode && app.isEditingSaved()) app.endEdit();   // back at a fresh camera: new scans only
         session = app.session();
         startCameraThread();
@@ -417,6 +423,7 @@ public final class CameraActivity extends BaseActivity {
         app.main.removeCallbacks(detectTick);
         app.main.removeCallbacks(revertFocus);
         app.main.removeCallbacks(captureWatchdog);
+        app.main.removeCallbacks(rebuildSession);
         orientationListener.disable();
         ((android.hardware.display.DisplayManager) getSystemService(Context.DISPLAY_SERVICE))
                 .unregisterDisplayListener(displayListener);
@@ -581,6 +588,12 @@ public final class CameraActivity extends BaseActivity {
                 // the camera keeps sending the configured size, which stretches the picture. Restore it.
                 keepBufferSize(st);
                 configureTransform(w, h);
+                surfaceResizes++;
+                if (capSession != null) {
+                    // the feed was set up for the old size: restart it so it cannot stay stretched
+                    app.main.removeCallbacks(rebuildSession);
+                    app.main.postDelayed(rebuildSession, 300);
+                }
             }
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }
             @Override public void onSurfaceTextureUpdated(SurfaceTexture st) { }
@@ -1088,6 +1101,8 @@ public final class CameraActivity extends BaseActivity {
     private void openCamera() {
         if (!hasCameraPermission() || camera != null || opening || camHandler == null) return;
         if (!setupCamera()) { showHint("No usable camera found. Import photos instead.", 0); return; }
+        applyAspect();   // final viewfinder shape now, before the feed starts (see rebuildSession)
+        sessionRebuilds = 0;
         configureTransform(tex.getWidth(), tex.getHeight());
         CameraManager mgr = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         try {
@@ -1150,6 +1165,31 @@ public final class CameraActivity extends BaseActivity {
         }
     };
 
+    /**
+     * Sets the camera feed up again at the right size, without closing the camera. Used when the
+     * viewfinder is resized while the feed is running, which can otherwise leave the picture
+     * stretched until the app is restarted. Never during a capture; at most a few times per opening.
+     */
+    private final Runnable rebuildSession = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed || camera == null || camHandler == null) return;
+            if (capturing) { app.main.postDelayed(this, 400); return; }
+            if (sessionRebuilds >= 3) return;
+            sessionRebuilds++;
+            camHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (camera == null || state != ST_PREVIEW) return;
+                    CameraCaptureSession old = capSession;
+                    capSession = null;
+                    if (old != null) try { old.close(); } catch (Exception ignored) { }
+                    createSession();
+                }
+            });
+        }
+    };
+
     /** Runs on the camera thread. */
     private void createSession() {
         final CameraDevice cd = camera;
@@ -1159,7 +1199,12 @@ public final class CameraActivity extends BaseActivity {
             SurfaceTexture st = tex.getSurfaceTexture();
             if (st == null) return;
             st.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
-            previewSurface = new Surface(st);
+            if (previewSurface == null || previewSurfaceTex != st || !previewSurface.isValid()) {
+                if (previewSurface != null) previewSurface.release();
+                previewSurface = new Surface(st);
+                previewSurfaceTex = st;
+            }
+            final int resizesAtStart = surfaceResizes;
             previewBuilder = cd.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             previewBuilder.addTarget(previewSurface);
             cd.createCaptureSession(Arrays.asList(previewSurface, rd.getSurface()), new CameraCaptureSession.StateCallback() {
@@ -1169,7 +1214,15 @@ public final class CameraActivity extends BaseActivity {
                     capSession = s;
                     applyDefaults(previewBuilder);
                     repeat();
-                    app.ui(new Runnable() { @Override public void run() { refreshGeometry(); } });
+                    final boolean resizedMeanwhile = surfaceResizes != resizesAtStart;
+                    app.ui(new Runnable() {
+                        @Override
+                        public void run() {
+                            refreshGeometry();
+                            // the viewfinder changed size while the feed was being set up: set it up again
+                            if (resizedMeanwhile) { app.main.removeCallbacks(rebuildSession); app.main.postDelayed(rebuildSession, 150); }
+                        }
+                    });
                 }
 
                 @Override
@@ -1309,6 +1362,34 @@ public final class CameraActivity extends BaseActivity {
             });
         }
     };
+
+    // ================================================================== hardware shutter keys
+
+    private boolean isShutterKey(int code) {
+        if (code == KeyEvent.KEYCODE_CAMERA) return true;   // a real camera button always takes a photo
+        return prefs.volumeShutter() && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP);
+    }
+
+    @Override
+    public boolean onKeyDown(int code, KeyEvent e) {
+        if (isShutterKey(code) && resumed && permPanel.getVisibility() != View.VISIBLE) {
+            // one photo per press: holding the button does not fire again
+            if (e.getRepeatCount() == 0) {
+                shutterInner.animate().scaleX(0.86f).scaleY(0.86f).setDuration(90).withEndAction(new Runnable() {
+                    @Override public void run() { shutterInner.animate().scaleX(1f).scaleY(1f).setDuration(120).start(); }
+                }).start();
+                takePicture();
+            }
+            return true;   // the volume does not change while the camera is open
+        }
+        return super.onKeyDown(code, e);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        if (isShutterKey(code) && resumed && permPanel.getVisibility() != View.VISIBLE) return true;
+        return super.onKeyUp(code, e);
+    }
 
     // ================================================================== capture
 

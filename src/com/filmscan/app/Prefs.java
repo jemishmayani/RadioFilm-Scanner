@@ -22,6 +22,14 @@ public final class Prefs {
     public boolean sound() { return sp.getBoolean("sound", true); }
     public void sound(boolean v) { sp.edit().putBoolean("sound", v).apply(); }
 
+    /** Volume buttons take the photo in the camera. */
+    public boolean volumeShutter() { return sp.getBoolean("volumeShutter", true); }
+    public void volumeShutter(boolean v) { sp.edit().putBoolean("volumeShutter", v).apply(); }
+
+    /** Saved scans older than this many days are deleted automatically; 0 = never. */
+    public int autoDeleteDays() { return sp.getInt("autoDeleteDays", 0); }
+    public void autoDeleteDays(int v) { sp.edit().putInt("autoDeleteDays", v).apply(); }
+
     public boolean batch() { return sp.getBoolean("batch", false); }
     public void batch(boolean v) { sp.edit().putBoolean("batch", v).apply(); }
 

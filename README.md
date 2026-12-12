@@ -4,7 +4,7 @@
 
 Photograph a film on a lightbox (or a report, a prescription, a whiteboard), and the app finds the edges, straightens the perspective, enhances it, and saves a clean full-resolution JPEG, PNG or PDF. No account, no cloud, no ads. The app does not even request internet access.
 
-![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84) ![Targets Android 16](https://img.shields.io/badge/targets-Android%2016-3DDC84) ![APK size](https://img.shields.io/badge/APK-~380%20KB-blue) ![No internet permission](https://img.shields.io/badge/internet%20permission-none-success) ![Version](https://img.shields.io/badge/version-1.10.2-orange)
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84) ![Targets Android 16](https://img.shields.io/badge/targets-Android%2016-3DDC84) ![APK size](https://img.shields.io/badge/APK-~380%20KB-blue) ![No internet permission](https://img.shields.io/badge/internet%20permission-none-success) ![Version](https://img.shields.io/badge/version-1.11.0-orange)
 
 <p align="center">
   <img src="docs/camera.jpg" width="24%" alt="Camera with live edge detection">
@@ -35,7 +35,7 @@ Every feature is available in both. Switch any time in **Settings > Appearance >
 - **Full-resolution capture.** Uses the largest photo size the camera offers, including high-resolution modes, at JPEG quality 100 with high-quality noise reduction and sharpening.
 - **Live edge detection** with an outline that glides smoothly with the page, plus optional **auto-capture** with a "HOLD STEADY" prompt and a ring that fills as the shot steadies.
 - **Single or Batch mode.** Review each photo right away, or shoot a stack of films and review at the end.
-- Tap to focus, flash off / auto / on / torch, framing grid.
+- Tap to focus, flash off / auto / on / torch, framing grid. **Volume buttons work as the shutter** (can be turned off).
 - **Import** one or many photos from the gallery, or share images into the app from any other app.
 - **Tablets** turn freely with a landscape camera layout, without restarting the camera; phones stay in portrait.
 
@@ -69,6 +69,7 @@ Every feature is available in both. Switch any time in **Settings > Appearance >
 - File naming and fully customisable name suggestion sets.
 - App name and icon (RadioFilm Scanner or DocScanner) and accent colour.
 - **Export and import scans**: every saved scan, with its original photos and all edits, in one .zip file. Use it to move scans to a new phone or between the GitHub and Google Play versions.
+- **Auto-delete old scans** after 30, 90, 180 days or a year (off by default), so patient images do not pile up on the phone. Exported files are never touched.
 - **Export and import all settings** to a file.
 - Camera: auto-capture, edge snap, grid, shutter sound, and a viewfinder rotation override for unusual devices.
 - **Check for updates** (see below).

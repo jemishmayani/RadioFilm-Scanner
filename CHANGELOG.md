@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com). `versionCode` is shown i
 ## [Unreleased]
 <!-- Add changes here as you make them; move them under a new version when you release. -->
 
+## [1.11.0] (15) - 2026-12-12
+### Added
+- **Volume buttons take the photo** (Settings > Camera, on by default). One photo per press; holding the button does not fire again. A phone's dedicated camera button, if it has one, also works.
+- **Auto-delete old scans** (Settings > Saving): Never, or after 30, 90, 180 days or 1 year since a scan was last saved. Choosing a period that already covers some scans asks first and says how many. Only the app's own saved scans are deleted; files exported to the Gallery or Downloads are never touched, and the scan you are editing is never deleted. This setting is not included in exported settings files, so importing settings can never start deleting scans.
+
+### Fixed
+- **Stretched viewfinder.** The viewfinder now takes its final shape before the camera feed starts, and if it is ever resized while the feed is running, the feed is quietly set up again at the right size. Previously the picture could stay stretched until the app was restarted.
+- The camera no longer creates a new preview surface each time its feed is set up again.
+
 ## [1.10.2] (14) - 2026-10-31
 ### Fixed
 - **Shutter delay.** The photo is now taken the moment you press the shutter:

@@ -29,6 +29,31 @@ public final class App extends Application {
             @Override
             protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
         };
+        autoDeleteSoon();
+    }
+
+    private long autoDeleteRan;
+
+    /**
+     * Applies Settings > Auto-delete old scans: at start-up, and again whenever the camera opens if
+     * the app has been running for hours. Runs in the background; never touches the scan being edited.
+     */
+    public void autoDeleteSoon() {
+        final int days = prefs().autoDeleteDays();
+        long now = System.currentTimeMillis();
+        if (days <= 0 || now - autoDeleteRan < 6 * 60 * 60 * 1000L) return;
+        autoDeleteRan = now;
+        run(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    int n = saved().deleteExpired(days, prefs().editingId(), System.currentTimeMillis());
+                    if (n > 0) notifySaved();
+                } catch (Throwable t) {
+                    android.util.Log.w("RadioFilm", "auto-delete", t);
+                }
+            }
+        });
     }
 
     public static App get() { return instance; }

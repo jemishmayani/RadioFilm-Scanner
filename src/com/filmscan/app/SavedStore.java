@@ -169,6 +169,25 @@ public final class SavedStore {
     /** Cache key that changes whenever the cover is rewritten. */
     public static String thumbKey(Entry e) { return "saved:" + e.id + ":" + e.thumb().lastModified(); }
 
+    // ------------------------------------------------------------------ auto-delete
+
+    /** Saved scans last saved more than {@code days} days ago (see AutoDelete for what is kept). */
+    public synchronized List<Entry> expired(int days, String keepId, long now) {
+        long[] times = new long[entries.size()];
+        String[] ids = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) { times[i] = entries.get(i).time; ids[i] = entries.get(i).id; }
+        List<Entry> out = new ArrayList<Entry>();
+        for (int i : AutoDelete.expired(times, ids, now, days, keepId)) out.add(entries.get(i));
+        return out;
+    }
+
+    /** Deletes the expired scans from the app (files exported to Pictures or Download are not touched). */
+    public int deleteExpired(int days, String keepId, long now) {
+        List<Entry> old = expired(days, keepId, now);
+        for (Entry e : old) delete(e);
+        return old.size();
+    }
+
     // ------------------------------------------------------------------ backup / restore
 
     /** The folder all saved scans live in (used by backups to stage imported scans). */

@@ -24,7 +24,9 @@ public final class SettingsBackup {
 
     /** Things that describe this phone or this moment rather than preferences. */
     private static boolean skip(String key) {
-        return key.startsWith("hiResFailed_") || key.equals("editingId") || key.equals("recentNames") || key.equals("lastFilter");
+        // autoDeleteDays deletes scans, so it is only ever set on this phone, with its own confirmation
+        return key.startsWith("hiResFailed_") || key.equals("editingId") || key.equals("recentNames") || key.equals("lastFilter")
+                || key.equals("autoDeleteDays");
     }
 
     public static String fileName() {
