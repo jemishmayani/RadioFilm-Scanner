@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com). `versionCode` is shown i
 ## [Unreleased]
 <!-- Add changes here as you make them; move them under a new version when you release. -->
 
+## [1.11.1] (16) - 2026-12-15
+### Fixed
+- **Stretched viewfinder after returning to the camera.** When you come back to the camera (for example from the editor), Android rebuilds the viewfinder and, while doing so, silently resets the camera feed's size to the viewfinder's own size. If the camera was starting at that moment, the picture could be set up at the wrong shape and stay stretched until the app was restarted. The camera now opens only after the viewfinder has been drawn, and the feed size is set on the same thread the viewfinder uses, so the two can no longer collide.
+
+### Added
+- Settings > Capture resolution also shows the preview and viewfinder sizes, to help troubleshoot the camera on unusual phones.
+
 ## [1.11.0] (15) - 2026-12-12
 ### Added
 - **Volume buttons take the photo** (Settings > Camera, on by default). One photo per press; holding the button does not fire again. A phone's dedicated camera button, if it has one, also works.

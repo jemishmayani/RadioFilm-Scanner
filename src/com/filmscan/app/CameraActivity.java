@@ -46,6 +46,7 @@ import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
@@ -397,7 +398,7 @@ public final class CameraActivity extends BaseActivity {
         startCameraThread();
         if (hasCameraPermission()) {
             Ui.setVisible(permPanel, false);
-            if (tex.isAvailable()) openCamera();
+            if (tex.isAvailable()) openWhenDrawn();
         } else if (!askedPermission && Build.VERSION.SDK_INT >= 23) {
             askedPermission = true;
             requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
@@ -910,8 +911,15 @@ public final class CameraActivity extends BaseActivity {
 
     private String cameraInfo() {
         if (jpegSize == null) return "Camera not started";
-        return String.format(Locale.US, "%d \u00d7 %d (%.1f MP)%s", jpegSize.getWidth(), jpegSize.getHeight(),
+        String info = String.format(Locale.US, "%d \u00d7 %d (%.1f MP)%s", jpegSize.getWidth(), jpegSize.getHeight(),
                 jpegSize.getWidth() * (double) jpegSize.getHeight() / 1e6, usingHighRes ? ", high-resolution mode" : "");
+        if (previewSize != null) {
+            // for troubleshooting the viewfinder shape: feed size, viewfinder size, rotation, automatic restarts
+            info += String.format(Locale.US, "\nPreview %d \u00d7 %d \u00b7 viewfinder %d \u00d7 %d \u00b7 sensor %d\u00b0 \u00b7 turn %d\u00b0 \u00b7 restarts %d",
+                    previewSize.getWidth(), previewSize.getHeight(), tex.getWidth(), tex.getHeight(), sensorOrientation,
+                    previewRotation(), sessionRebuilds);
+        }
+        return info;
     }
 
     // ================================================================== camera setup
@@ -1098,6 +1106,35 @@ public final class CameraActivity extends BaseActivity {
             };
 
 
+    /**
+     * Coming back to the camera, Android rebuilds the viewfinder's drawing layer during its next
+     * draw, and while doing so silently resets the feed size to the viewfinder's own size (with no
+     * callback). If the camera feed is being set up at that moment it can be set up at the wrong
+     * shape, and the picture stays stretched until the camera restarts. So the camera is opened only
+     * after that first draw has happened (or after 300 ms at the latest).
+     */
+    private void openWhenDrawn() {
+        final ViewTreeObserver vto = tex.getViewTreeObserver();
+        final boolean[] done = {false};
+        final ViewTreeObserver.OnDrawListener[] holder = new ViewTreeObserver.OnDrawListener[1];
+        final Runnable open = new Runnable() {
+            @Override
+            public void run() {
+                if (done[0]) return;
+                done[0] = true;
+                try { tex.getViewTreeObserver().removeOnDrawListener(holder[0]); } catch (Exception ignored) { }
+                if (resumed && hasCameraPermission() && tex.isAvailable()) openCamera();
+            }
+        };
+        holder[0] = new ViewTreeObserver.OnDrawListener() {
+            // runs just before the draw; posting makes the camera open after the draw has finished
+            @Override public void onDraw() { app.main.post(open); }
+        };
+        try { vto.addOnDrawListener(holder[0]); } catch (Exception e) { open.run(); return; }
+        tex.invalidate();
+        app.main.postDelayed(open, 300);   // in case no draw happens (e.g. the screen is off)
+    }
+
     private void openCamera() {
         if (!hasCameraPermission() || camera != null || opening || camHandler == null) return;
         if (!setupCamera()) { showHint("No usable camera found. Import photos instead.", 0); return; }
@@ -1139,10 +1176,10 @@ public final class CameraActivity extends BaseActivity {
 
     private final CameraDevice.StateCallback deviceCallback = new CameraDevice.StateCallback() {
         @Override
-        public void onOpened(CameraDevice cd) {
+        public void onOpened(final CameraDevice cd) {
             openLock.release();
             camera = cd;
-            createSession();
+            createSessionFromUi();
             app.ui(new Runnable() { @Override public void run() { opening = false; } });
         }
 
@@ -1184,11 +1221,26 @@ public final class CameraActivity extends BaseActivity {
                     CameraCaptureSession old = capSession;
                     capSession = null;
                     if (old != null) try { old.close(); } catch (Exception ignored) { }
-                    createSession();
+                    createSessionFromUi();
                 }
             });
         }
     };
+
+    /**
+     * Sets the feed size on the UI thread, the same thread on which the viewfinder may reset it,
+     * so the two can never interleave, then builds the camera feed on the camera thread.
+     */
+    private void createSessionFromUi() {
+        app.ui(new Runnable() {
+            @Override
+            public void run() {
+                if (camera == null || camHandler == null) return;
+                if (tex.isAvailable()) keepBufferSize(tex.getSurfaceTexture());
+                camHandler.post(new Runnable() { @Override public void run() { createSession(); } });
+            }
+        });
+    }
 
     /** Runs on the camera thread. */
     private void createSession() {
@@ -1236,7 +1288,7 @@ public final class CameraActivity extends BaseActivity {
                         reader = newReader(jpegSize);
                         if (old != null) old.close();
                         app.ui(new Runnable() { @Override public void run() { updateResLabel(); } });
-                        createSession();
+                        createSessionFromUi();
                     } else {
                         app.ui(new Runnable() { @Override public void run() { showHint("The camera could not start", 3000); } });
                     }

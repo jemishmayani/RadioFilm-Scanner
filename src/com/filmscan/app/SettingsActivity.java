@@ -178,8 +178,11 @@ public final class SettingsActivity extends BaseActivity {
             @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, AboutActivity.class)); }
         });
         String cam = getIntent().getStringExtra(EXTRA_CAMERA);
-        info(R.drawable.ic_add_photo, "Capture resolution", (cam == null ? "Camera not started" : cam)
-                + ". For 50 MP+ modes, shoot with your camera app and import the photo.");
+        String camMain = cam == null ? "Camera not started" : cam, camDiag = "";
+        int nl = camMain.indexOf('\n');
+        if (nl >= 0) { camDiag = "\n" + camMain.substring(nl + 1); camMain = camMain.substring(0, nl); }
+        info(R.drawable.ic_add_photo, "Capture resolution", camMain
+                + ". For 50 MP+ modes, shoot with your camera app and import the photo." + camDiag);
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
         LinearLayout upd = row(R.drawable.ic_upload, "Check for updates", "You have version " + ver);
