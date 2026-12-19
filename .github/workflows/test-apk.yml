@@ -1,0 +1,35 @@
+# Builds a test APK for review branches (never main) and keeps it as a download for 14 days.
+# The test APK is renamed com.filmscan.app.test and labelled "RadioFilm Test", so it installs next to
+# the real app without touching its saved scans. It is signed with a throwaway key made for each run.
+name: test-apk
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Tests
+        run: TAIL=40 bash test/run-tests.sh
+      - name: Test APK
+        run: |
+          set -euo pipefail
+          sed -i 's/android:label="RadioFilm Scanner"/android:label="RadioFilm Test"/g' AndroidManifest.xml
+          sed -i 's|"\$AAPT" package -f -M AndroidManifest.xml|"$AAPT" package -f --rename-manifest-package com.filmscan.app.test -M AndroidManifest.xml|' build.sh
+          grep -q rename-manifest-package build.sh
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias test -keyalg RSA -keysize 2048 -validity 30 \
+            -storepass testtest -keypass testtest -dname "CN=RadioFilm test build" >/dev/null
+          printf 'KEYSTORE=%s\nKEY_ALIAS=test\nKEYSTORE_PASSWORD=testtest\n' "$RUNNER_TEMP/test.jks" > signing.env
+          ./build.sh
+          mkdir -p out && cp dist/*.apk "out/RadioFilm-Test-$(git rev-parse --short HEAD).apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-apk
+          path: out/*.apk
+          retention-days: 14
