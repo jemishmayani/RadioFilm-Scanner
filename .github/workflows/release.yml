@@ -56,6 +56,19 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.jks"
+          # Secrets pasted into the web form can pick up a line break, or the quotes from signing.env.
+          clean() { local v="${1%$'\n'}"; v="${v%$'\r'}"; v="${v%$'\n'}"; printf '%s' "$v"; }
+          unquote() { local v="$1"; case "$v" in \"*\"|\'*\') v="${v:1:${#v}-2}";; esac; printf '%s' "$v"; }
+          KS_ALIAS="$(unquote "$(clean "$KS_ALIAS")")"; KEY_PASS="$(clean "$KEY_PASS")"
+          KS_PASS="$(clean "$KS_PASS")"
+          opens() { keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$1" >/dev/null 2>&1; }
+          if ! opens "$KS_PASS"; then
+            if opens "$(unquote "$KS_PASS")"; then KS_PASS="$(unquote "$KS_PASS")"; KEY_PASS="$(unquote "$KEY_PASS")"
+            else echo "::error::RELEASE_KEYSTORE_PASSWORD does not open the key file in RELEASE_KEYSTORE_BASE64. Check both secrets."; exit 1; fi
+          fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -alias "$KS_ALIAS" >/dev/null 2>&1; then
+            echo "::error::The key file has no key named by RELEASE_KEY_ALIAS."; exit 1
+          fi
           {
             printf 'KEYSTORE=%q\n' "$RUNNER_TEMP/release.jks"
             printf 'KEY_ALIAS=%q\n' "$KS_ALIAS"
