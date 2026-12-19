@@ -83,23 +83,70 @@ public final class Geom {
     }
 
     /**
-     * Output size for a perspective-corrected quad. Estimates the true aspect ratio of the
-     * photographed rectangle from the camera geometry (Zhang &amp; He, whiteboard scanning) and
-     * falls back to side lengths when the estimate is unreliable. (cx, cy) is the image centre.
+     * Focal length assumed when the photo does not say which lens took it, in units of the image's long
+     * side. 0.75 is a 26 mm (35 mm equivalent) lens on a 4:3 photo, typical of a phone's main camera.
+     * The estimate depends only weakly on it: across 20 to 35 mm lenses the result changes by a few percent.
      */
+    public static final double DEFAULT_FOCAL = 0.75;
+
+    /** Focal length in units of the image's long side, from a 35 mm equivalent focal length (mm). */
+    public static double focalFrom35mm(double f35, double imgW, double imgH) {
+        if (!(f35 > 0) || !(imgW > 0) || !(imgH > 0)) return 0;
+        return f35 / Math.hypot(36, 24) * Math.hypot(imgW, imgH) / Math.max(imgW, imgH);
+    }
+
+    /**
+     * Focal length, in units of the photo's long side, of a photo taken by a camera with a lens of
+     * {@code focalMm} on a sensor of physW x physH mm and pixW x pixH pixels, of which activeW x activeH
+     * pixels are used. The photo (imgW x imgH, either orientation) is taken to be the largest centred crop
+     * of its shape from the active area. Returns 0 if any value is missing.
+     */
+    public static double focalFromSensor(double focalMm, double physW, double physH, double pixW, double pixH,
+                                         double activeW, double activeH, double imgW, double imgH) {
+        if (!(focalMm > 0) || !(physW > 0) || !(physH > 0) || !(pixW > 0) || !(pixH > 0)
+                || !(activeW > 0) || !(activeH > 0) || !(imgW > 0) || !(imgH > 0)) return 0;
+        double pxPerMm = (pixW / physW + pixH / physH) / 2.0;   // pixels are square, so both agree
+        double aLong = Math.max(activeW, activeH), aShort = Math.min(activeW, activeH);
+        double iLong = Math.max(imgW, imgH), iShort = Math.min(imgW, imgH);
+        double scale = Math.max(iLong / aLong, iShort / aShort);   // photo pixels per sensor pixel
+        return focalMm * pxPerMm * scale / iLong;
+    }
+
+    /** Output size for a quad, assuming a typical phone lens. */
     public static double[] outputSize(float[] q, double imgW, double imgH) {
+        return outputSize(q, imgW, imgH, 0);
+    }
+
+    /**
+     * Output size for a perspective-corrected quad (q in image pixels, image imgW x imgH). The true
+     * width/height ratio of the photographed rectangle is recovered from the quad and the camera's focal
+     * length {@code focal} (in units of the image's long side; 0 or less = unknown, a typical phone lens is
+     * assumed). The longer measured side keeps its length, so no detail is lost; only the other side is set
+     * from the ratio. Falls back to the side lengths when the estimate is unusable.
+     *
+     * The focal length is not estimated from the quad itself: for the near-straight-on photos a scanner
+     * takes, that estimate swings wildly with a pixel or two of corner error, and it stretched or squashed
+     * the page by 20% or more.
+     */
+    public static double[] outputSize(float[] q, double imgW, double imgH, double focal) {
         double top = dist(q, 0, 1), bottom = dist(q, 3, 2), left = dist(q, 0, 3), right = dist(q, 1, 2);
         double w0 = Math.max(top, bottom), h0 = Math.max(left, right);
         if (h0 < 1 || w0 < 1) return new double[]{Math.max(1, w0), Math.max(1, h0)};
         double sideRatio = ((top + bottom) / 2.0) / ((left + right) / 2.0);
-        double r = aspectRatio(q, imgW / 2.0, imgH / 2.0, Math.hypot(imgW, imgH));
+        double fPx = (focal > 0 ? focal : DEFAULT_FOCAL) * Math.max(imgW, imgH);
+        double r = aspectRatio(q, imgW / 2.0, imgH / 2.0, fPx);
         if (!(r > 0) || r > sideRatio * 1.5 || r < sideRatio / 1.5) return new double[]{w0, h0};
         if (w0 / h0 > r) return new double[]{w0, w0 / r};
         return new double[]{h0 * r, h0};
     }
 
-    /** Width/height ratio of the real rectangle, or NaN if it cannot be estimated reliably. */
-    public static double aspectRatio(float[] q, double cx, double cy, double diag) {
+    /**
+     * Width/height ratio of the real rectangle seen as quad q by a camera with focal length f (pixels) and
+     * principal point (cx, cy), or NaN if it cannot be estimated. Zhang &amp; He, "Whiteboard scanning and
+     * image enhancement" (2007), with the focal length given rather than solved for.
+     */
+    public static double aspectRatio(float[] q, double cx, double cy, double f) {
+        if (!(f > 0)) return Double.NaN;
         double[] m1 = {q[0] - cx, q[1] - cy, 1};
         double[] m2 = {q[2] - cx, q[3] - cy, 1};
         double[] m4 = {q[4] - cx, q[5] - cy, 1};
@@ -108,19 +155,14 @@ public final class Geom {
         if (Math.abs(d2) < 1e-9 || Math.abs(d3) < 1e-9) return Double.NaN;
         double k2 = dot(cross(m1, m4), m3) / d2;
         double k3 = dot(cross(m1, m4), m2) / d3;
+        if (!(k2 > 0) || !(k3 > 0)) return Double.NaN;   // a corner behind the camera: not a real view
         double[] n2 = {k2 * m2[0] - m1[0], k2 * m2[1] - m1[1], k2 * m2[2] - m1[2]};
         double[] n3 = {k3 * m3[0] - m1[0], k3 * m3[1] - m1[1], k3 * m3[2] - m1[2]};
-        double a2 = n2[0] * n2[0] + n2[1] * n2[1], a3 = n3[0] * n3[0] + n3[1] * n3[1];
-        if (a3 < 1e-9) return Double.NaN;
-        // Nearly affine view: no usable perspective cue, ratio follows directly.
-        if (Math.abs(k2 - 1) < 0.01 && Math.abs(k3 - 1) < 0.01) return Math.sqrt(a2 / a3);
-        double den = n2[2] * n3[2];
-        if (Math.abs(den) < 1e-12) return Math.sqrt(a2 / a3);
-        double f2 = -(n2[0] * n3[0] + n2[1] * n3[1]) / den;
-        if (!(f2 > 0)) return Double.NaN;
-        double f = Math.sqrt(f2);
-        if (f < 0.3 * diag || f > 5 * diag) return Double.NaN;
-        return Math.sqrt((a2 + f2 * n2[2] * n2[2]) / (a3 + f2 * n3[2] * n3[2]));
+        double f2 = f * f;
+        double a2 = n2[0] * n2[0] + n2[1] * n2[1] + f2 * n2[2] * n2[2];
+        double a3 = n3[0] * n3[0] + n3[1] * n3[1] + f2 * n3[2] * n3[2];
+        if (a3 < 1e-9 || a2 < 1e-9) return Double.NaN;
+        return Math.sqrt(a2 / a3);
     }
 
     private static double[] cross(double[] a, double[] b) {

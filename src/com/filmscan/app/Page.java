@@ -12,6 +12,7 @@ public final class Page {
     public String file;          // original image, never modified
     public int rawW, rawH;       // stored pixel size (before EXIF rotation)
     public int exif = 1;         // EXIF orientation
+    public float focal;          // lens focal length in units of the photo's long side; 0 = unknown
     public float[] quad;         // normalized TL,TR,BR,BL in upright image; null = not set yet
     public boolean detected;     // edges were found automatically
     public int rot;              // extra quarter turns clockwise
@@ -31,7 +32,7 @@ public final class Page {
 
     public Page copy() {
         Page p = new Page();
-        p.id = id; p.file = file; p.rawW = rawW; p.rawH = rawH; p.exif = exif;
+        p.id = id; p.file = file; p.rawW = rawW; p.rawH = rawH; p.exif = exif; p.focal = focal;
         p.quad = quad == null ? null : quad.clone();
         p.detected = detected; p.rot = rot; p.filter = filter;
         p.bright = bright; p.contrast = contrast; p.sharp = sharp;
@@ -60,6 +61,7 @@ public final class Page {
     public JSONObject toJson() throws JSONException {
         JSONObject o = new JSONObject();
         o.put("id", id); o.put("file", file); o.put("rawW", rawW); o.put("rawH", rawH); o.put("exif", exif);
+        if (focal > 0) o.put("focal", (double) focal);
         if (quad != null) o.put("quad", arr(quad));
         o.put("detected", detected); o.put("rot", rot); o.put("filter", filter);
         o.put("bright", bright); o.put("contrast", contrast); o.put("sharp", sharp);
@@ -74,6 +76,8 @@ public final class Page {
         Page p = new Page();
         p.id = o.getString("id"); p.file = o.getString("file");
         p.rawW = o.getInt("rawW"); p.rawH = o.getInt("rawH"); p.exif = o.optInt("exif", 1);
+        p.focal = (float) o.optDouble("focal", 0);
+        if (!(p.focal > 0)) p.focal = 0;
         if (o.has("quad")) p.quad = floats(o.getJSONArray("quad"));
         p.detected = o.optBoolean("detected"); p.rot = o.optInt("rot"); p.filter = o.optInt("filter", Filters.ORIGINAL);
         p.bright = o.optInt("bright"); p.contrast = o.optInt("contrast"); p.sharp = o.optInt("sharp");

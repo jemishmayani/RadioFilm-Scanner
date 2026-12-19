@@ -49,7 +49,26 @@ public final class Imaging {
         if (s[0] <= 0 || s[1] <= 0) return false;
         p.rawW = s[0]; p.rawH = s[1];
         p.exif = readExif(p.file);
+        p.focal = readFocal(p.file, s[0], s[1]);
         return true;
+    }
+
+    /**
+     * Lens focal length of a photo, in units of its long side, from the 35 mm equivalent focal length in
+     * its EXIF. 0 if the photo does not say, or the value is implausible for a camera photo.
+     */
+    public static float readFocal(String path, int w, int h) {
+        try {
+            int f35 = new ExifInterface(path).getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0);
+            return plausibleFocal(Geom.focalFrom35mm(f35, w, h));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** f if it is a believable focal length (about 10 to 120 mm equivalent), else 0. */
+    public static float plausibleFocal(double f) {
+        return f >= 0.25 && f <= 3.5 ? (float) f : 0f;
     }
 
     /** Upright (EXIF applied) bitmap with its long side at most maxSide. Cached. */
@@ -196,7 +215,7 @@ public final class Imaging {
     public static Bitmap renderPreview(Page p, Bitmap upright, int maxSide) {
         int bw = upright.getWidth(), bh = upright.getHeight();
         float[] q = quadPx(p, bw, bh);
-        double[] sz = Geom.outputSize(q, bw, bh);
+        double[] sz = Geom.outputSize(q, bw, bh, p.focal);
         double s = Math.min(1.0, maxSide / Math.max(sz[0], sz[1]));
         int ow = (int) Math.max(1, Math.round(sz[0] * s)), oh = (int) Math.max(1, Math.round(sz[1] * s));
         return warp(upright, q, ow, oh, p.rot);
@@ -223,7 +242,7 @@ public final class Imaging {
     public static Bitmap renderFull(Page p, long maxPixels) {
         int W = p.rawW, H = p.rawH, dw = p.dispW(), dh = p.dispH();
         float[] qd = quadPx(p, dw, dh);
-        double[] sz = Geom.outputSize(qd, dw, dh);
+        double[] sz = Geom.outputSize(qd, dw, dh, p.focal);
         double f = Math.min(1.0, Math.sqrt(maxPixels / (sz[0] * sz[1])));
         int outW = (int) Math.max(1, Math.round(sz[0] * f)), outH = (int) Math.max(1, Math.round(sz[1] * f));
         float[] qr = new float[8];

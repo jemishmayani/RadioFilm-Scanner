@@ -123,6 +123,10 @@ public final class CameraActivity extends BaseActivity {
     private int sensorOrientation = 90;
     private boolean flashAvailable, afContinuous, afAuto, fixedFocus, nrHq, edgeHq;
     private Rect activeArray;
+    // lens and sensor of the open camera, to record each photo's focal length (for undistorted crops)
+    private float lensFocalMm;
+    private android.util.SizeF sensorMm;
+    private Size pixelArray;
     private int maxAfRegions, maxAeRegions;
     private volatile int state = ST_PREVIEW;
     private long waitStart;
@@ -990,6 +994,10 @@ public final class CameraActivity extends BaseActivity {
             nrHq = contains(ch.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES), CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY);
             edgeHq = contains(ch.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES), CameraMetadata.EDGE_MODE_HIGH_QUALITY);
             activeArray = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+            float[] fl = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+            lensFocalMm = fl != null && fl.length > 0 ? fl[0] : 0f;
+            sensorMm = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+            pixelArray = ch.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
             Integer ma = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF), me = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE);
             maxAfRegions = ma == null ? 0 : ma;
             maxAeRegions = me == null ? 0 : me;
@@ -1690,6 +1698,16 @@ public final class CameraActivity extends BaseActivity {
         if (releasesEarly()) capturing = false;
     }
 
+    /** Focal length of the open camera for a w x h photo, in units of its long side; 0 if unknown. */
+    private float cameraFocal(int w, int h) {
+        Rect a = activeArray;
+        android.util.SizeF mm = sensorMm;
+        Size px = pixelArray;
+        if (a == null || mm == null || px == null) return 0f;
+        return Imaging.plausibleFocal(com.filmscan.core.Geom.focalFromSensor(lensFocalMm, mm.getWidth(), mm.getHeight(),
+                px.getWidth(), px.getHeight(), a.width(), a.height(), w, h));
+    }
+
     /** Batch shots release the shutter as soon as the photo is in memory (see onPhotoTaken). */
     private boolean releasesEarly() { return prefs.batch() && retakeId == null; }
 
@@ -1704,6 +1722,7 @@ public final class CameraActivity extends BaseActivity {
         p.file = f.getPath();
         p.filter = com.filmscan.core.Filters.ORIGINAL;
         if (!Imaging.probe(p)) { f.delete(); showHint("The photo could not be read. Try again.", 2500); return; }
+        if (p.focal <= 0) p.focal = cameraFocal(p.rawW, p.rawH);   // the photo's EXIF did not say
         if (retakeId != null) {
             showHint("Finding the edges…", 4000);
             app.run(new Runnable() {

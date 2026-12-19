@@ -69,6 +69,7 @@ public final class Session {
         old.rawW = fresh.rawW;
         old.rawH = fresh.rawH;
         old.exif = fresh.exif;
+        old.focal = fresh.focal;
         old.quad = fresh.quad == null ? null : fresh.quad.clone();
         old.detected = fresh.detected;
         old.version++;
