@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). `versionCode` is shown i
 
 ## [Unreleased]
 <!-- Add changes here as you make them; move them under a new version when you release. -->
+
+## [1.11.2] (17) - 2026-12-19
 ### Fixed
 - **Cropped films came out too tall (or too wide).** To undo the camera's angle, the app has to work out the film's real shape from the four corners, and for that it needs the lens's focal length. It used to work that out from the corners too, but for the nearly straight-on photos a scanner takes, a pixel or two of error in a corner threw it far off, so pages were often stretched by 15 to 25%. The app now uses the real focal length: from the camera itself for photos it takes, from the photo's EXIF for imported photos, and a typical phone lens otherwise (the result barely depends on it). Scans you are still editing are corrected too.
 
