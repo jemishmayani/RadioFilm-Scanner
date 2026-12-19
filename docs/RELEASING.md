@@ -42,6 +42,22 @@ Every version must be signed with **the same key**. If you sign with a different
    ```
 7. **Publish on GitHub:** repository → Releases → Draft a new release → choose tag `v1.6.0` → paste that version's changelog → attach the APK from `dist/` → Publish.
 
+## Releasing from GitHub (no computer needed)
+
+`.github/workflows/release.yml` publishes a release by itself whenever `main` has a version that has no release yet: it runs the tests, builds and signs the APK with your key, checks the key matches the last release, then tags and publishes it with that version's CHANGELOG notes. So steps 2 and 3 above, pushed to `main`, are all a release needs.
+
+It needs your key in the repository secrets once (Settings > Secrets and variables > Actions): `RELEASE_KEYSTORE_BASE64` (the .jks file, base64-encoded), `RELEASE_KEY_ALIAS`, `RELEASE_KEYSTORE_PASSWORD` and, if different, `RELEASE_KEY_PASSWORD`. With the GitHub CLI, from this folder:
+
+```bash
+. ./signing.env
+base64 < "$KEYSTORE" | tr -d '\n' | gh secret set RELEASE_KEYSTORE_BASE64
+printf '%s' "$KEY_ALIAS" | gh secret set RELEASE_KEY_ALIAS
+printf '%s' "$KEYSTORE_PASSWORD" | gh secret set RELEASE_KEYSTORE_PASSWORD
+[ -n "${KEY_PASSWORD:-}" ] && printf '%s' "$KEY_PASSWORD" | gh secret set RELEASE_KEY_PASSWORD
+```
+
+To publish a version whose commit is already on `main`, run the workflow from the Actions tab (release > Run workflow).
+
 ## Day-to-day with git
 
 ```bash
