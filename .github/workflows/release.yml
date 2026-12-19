@@ -1,4 +1,6 @@
-# Publishes a signed release when main has a version that has no release yet.
+# Publishes a signed release when main has a version that has no release yet, with the APK (for
+# installing directly) and the .aab (for uploading to Google Play). If the version is already released
+# but has no .aab, only the .aab is built and added to that release.
 # Push a commit to main that raises android:versionName (and versionCode) in AndroidManifest.xml,
 # with that version's notes in CHANGELOG.md, and this builds, signs and publishes it.
 #
@@ -7,8 +9,8 @@
 #   RELEASE_KEY_ALIAS         the key's alias
 #   RELEASE_KEYSTORE_PASSWORD the keystore password
 #   RELEASE_KEY_PASSWORD      the key password (leave out if it is the same as the keystore password)
-# Without them nothing is published. Before publishing, the APK's signing certificate is compared with
-# the latest release's, so a wrong key can never ship an APK that phones refuse as an update.
+# Without them nothing is published. Before building, the key's certificate is compared with the one
+# that signed the latest release, so a wrong key can never ship files that phones or Play refuse.
 name: release
 on:
   push:
@@ -25,28 +27,33 @@ jobs:
       HAS_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Version to release
+      - name: What to build
         id: v
         run: |
           set -euo pipefail
           VER="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VER" >/dev/null 2>&1; then
-            echo "v$VER is already released; nothing to do."; echo "go=false" >> "$GITHUB_OUTPUT"
-          elif [ "$HAS_KEY" != "true" ]; then
-            echo "::warning::No signing key in the repository secrets, so v$VER was not released."; echo "go=false" >> "$GITHUB_OUTPUT"
-          elif ! grep -qF "## [$VER]" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no section for $VER."; exit 1
+          apk=false; aab=false
+          if ! gh release view "v$VER" >/dev/null 2>&1; then
+            apk=true; aab=true
+            if ! grep -qF "## [$VER]" CHANGELOG.md; then echo "::error::CHANGELOG.md has no section for $VER."; exit 1; fi
+          elif ! gh release view "v$VER" --json assets -q '.assets[].name' | grep -q '\.aab$'; then
+            aab=true; echo "v$VER is released without a Play Store file; adding the .aab."
           else
-            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "v$VER is already released with both files; nothing to do."
           fi
+          if { [ "$apk" = true ] || [ "$aab" = true ]; } && [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::No signing key in the repository secrets, so v$VER was not released."; apk=false; aab=false
+          fi
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"; echo "aab=$aab" >> "$GITHUB_OUTPUT"
+          if [ "$apk" = true ] || [ "$aab" = true ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-java@v4
         if: steps.v.outputs.go == 'true'
         with: { distribution: temurin, java-version: '17' }
       - name: Tests
         if: steps.v.outputs.go == 'true'
         run: TAIL=40 bash test/run-tests.sh
-      - name: Build and sign
+      - name: Signing key
         if: steps.v.outputs.go == 'true'
         env:
           KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -69,36 +76,49 @@ jobs:
           if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -alias "$KS_ALIAS" >/dev/null 2>&1; then
             echo "::error::The key file has no key named by RELEASE_KEY_ALIAS."; exit 1
           fi
+          [ -n "$KEY_PASS" ] || KEY_PASS="$KS_PASS"
           {
             printf 'KEYSTORE=%q\n' "$RUNNER_TEMP/release.jks"
             printf 'KEY_ALIAS=%q\n' "$KS_ALIAS"
             printf 'KEYSTORE_PASSWORD=%q\n' "$KS_PASS"
-            if [ -n "$KEY_PASS" ]; then printf 'KEY_PASSWORD=%q\n' "$KEY_PASS"; fi
+            printf 'KEY_PASSWORD=%q\n' "$KEY_PASS"
           } > signing.env
-          ./build.sh
-          rm -f signing.env "$RUNNER_TEMP/release.jks"
-      - name: Same key as the last release
-        if: steps.v.outputs.go == 'true'
+          # The key must be the one that signed the latest release.
+          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          key_cert="$(keytool -exportcert -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -alias "$KS_ALIAS" | sha256sum | cut -d' ' -f1)"
+          echo "signing key: $key_cert"
+          LAST="$(gh release view --json tagName -q .tagName 2>/dev/null || true)"
+          if [ -n "$LAST" ]; then
+            mkdir -p prev && gh release download "$LAST" -p '*.apk' -D prev
+            old_cert="$("$SIGNER" verify --print-certs prev/*.apk | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')"
+            echo "$LAST: $old_cert"
+            if [ "$key_cert" != "$old_cert" ]; then
+              echo "::error::This key is not the one that signed $LAST, so phones and Play would refuse the update. Nothing built."; exit 1
+            fi
+          fi
+      - name: Build the APK
+        if: steps.v.outputs.apk == 'true'
+        run: ./build.sh
+      - name: Build the Play Store file
+        if: steps.v.outputs.aab == 'true'
         run: |
           set -euo pipefail
-          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          NEW="dist/RadioFilm-Scanner-v${{ steps.v.outputs.ver }}.apk"
-          new_cert="$("$SIGNER" verify --print-certs "$NEW" | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')"
-          echo "new APK:  $new_cert"
-          LAST="$(gh release view --json tagName -q .tagName 2>/dev/null || true)"
-          if [ -z "$LAST" ]; then echo "No earlier release to compare with."; exit 0; fi
-          mkdir -p prev && gh release download "$LAST" -p '*.apk' -D prev
-          old_cert="$("$SIGNER" verify --print-certs prev/*.apk | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')"
-          echo "$LAST: $old_cert"
-          if [ "$new_cert" != "$old_cert" ]; then
-            echo "::error::The APK is signed with a different key from $LAST, so phones could not update. Not published."; exit 1
-          fi
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          export PATH="$BT:$PATH"
+          export ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          gh release download -R google/bundletool -p 'bundletool-all-*.jar' -D "$RUNNER_TEMP/bt"
+          export BUNDLETOOL="$(ls "$RUNNER_TEMP"/bt/bundletool-all-*.jar | head -1)"
+          ./build-play.sh
+          jarsigner -verify "dist/RadioFilm-Scanner-v${{ steps.v.outputs.ver }}.aab" | tail -1
+      - name: Forget the key
+        if: always()
+        run: rm -f signing.env "$RUNNER_TEMP/release.jks"
       - name: Publish
-        if: steps.v.outputs.go == 'true'
+        if: steps.v.outputs.apk == 'true'
         run: |
           set -euo pipefail
           VER="${{ steps.v.outputs.ver }}"
-          APK="dist/RadioFilm-Scanner-v$VER.apk"
+          APK="dist/RadioFilm-Scanner-v$VER.apk"; AAB="dist/RadioFilm-Scanner-v$VER.aab"
           SUM="$(sha256sum "$APK" | cut -d' ' -f1)"
           NEWS="$(awk -v v="## [$VER]" 'index($0, v) == 1 {on = 1; next} on && /^## \[/ {exit} on' CHANGELOG.md \
             | sed -e 's/^### Fixed/**Fixed**/' -e 's/^### Added/**Added**/' -e 's/^### Changed/**Changed**/')"
@@ -115,9 +135,12 @@ jobs:
             echo "2. Open it and allow \"Install unknown apps\" if asked; if Play Protect warns about an unknown developer, choose **Install anyway**"
             echo "3. Updating keeps your saved scans and settings"
             echo
-            echo "Android 7.0 or newer. Full history in [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)."
+            echo "Android 7.0 or newer. Full history in [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md). The .aab file is the same version for Google Play."
             echo
             echo "SHA-256 of the APK: \`$SUM\`"
           } > notes.md
           cat notes.md
-          gh release create "v$VER" "$APK" --target "$GITHUB_SHA" --title "RadioFilm Scanner $VER" --notes-file notes.md
+          gh release create "v$VER" "$APK" "$AAB" --target "$GITHUB_SHA" --title "RadioFilm Scanner $VER" --notes-file notes.md
+      - name: Add the Play Store file to the release
+        if: steps.v.outputs.apk != 'true' && steps.v.outputs.aab == 'true'
+        run: gh release upload "v${{ steps.v.outputs.ver }}" "dist/RadioFilm-Scanner-v${{ steps.v.outputs.ver }}.aab"
