@@ -1,0 +1,110 @@
+# Publishes a signed release when main has a version that has no release yet.
+# Push a commit to main that raises android:versionName (and versionCode) in AndroidManifest.xml,
+# with that version's notes in CHANGELOG.md, and this builds, signs and publishes it.
+#
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   RELEASE_KEYSTORE_BASE64   the release .jks file, base64-encoded
+#   RELEASE_KEY_ALIAS         the key's alias
+#   RELEASE_KEYSTORE_PASSWORD the keystore password
+#   RELEASE_KEY_PASSWORD      the key password (leave out if it is the same as the keystore password)
+# Without them nothing is published. Before publishing, the APK's signing certificate is compared with
+# the latest release's, so a wrong key can never ship an APK that phones refuse as an update.
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HAS_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version to release
+        id: v
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            echo "v$VER is already released; nothing to do."; echo "go=false" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::No signing key in the repository secrets, so v$VER was not released."; echo "go=false" >> "$GITHUB_OUTPUT"
+          elif ! grep -qF "## [$VER]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $VER."; exit 1
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.go == 'true'
+        with: { distribution: temurin, java-version: '17' }
+      - name: Tests
+        if: steps.v.outputs.go == 'true'
+        run: TAIL=40 bash test/run-tests.sh
+      - name: Build and sign
+        if: steps.v.outputs.go == 'true'
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KS_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            printf 'KEYSTORE=%q\n' "$RUNNER_TEMP/release.jks"
+            printf 'KEY_ALIAS=%q\n' "$KS_ALIAS"
+            printf 'KEYSTORE_PASSWORD=%q\n' "$KS_PASS"
+            if [ -n "$KEY_PASS" ]; then printf 'KEY_PASSWORD=%q\n' "$KEY_PASS"; fi
+          } > signing.env
+          ./build.sh
+          rm -f signing.env "$RUNNER_TEMP/release.jks"
+      - name: Same key as the last release
+        if: steps.v.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          NEW="dist/RadioFilm-Scanner-v${{ steps.v.outputs.ver }}.apk"
+          new_cert="$("$SIGNER" verify --print-certs "$NEW" | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')"
+          echo "new APK:  $new_cert"
+          LAST="$(gh release view --json tagName -q .tagName 2>/dev/null || true)"
+          if [ -z "$LAST" ]; then echo "No earlier release to compare with."; exit 0; fi
+          mkdir -p prev && gh release download "$LAST" -p '*.apk' -D prev
+          old_cert="$("$SIGNER" verify --print-certs prev/*.apk | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')"
+          echo "$LAST: $old_cert"
+          if [ "$new_cert" != "$old_cert" ]; then
+            echo "::error::The APK is signed with a different key from $LAST, so phones could not update. Not published."; exit 1
+          fi
+      - name: Publish
+        if: steps.v.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          VER="${{ steps.v.outputs.ver }}"
+          APK="dist/RadioFilm-Scanner-v$VER.apk"
+          SUM="$(sha256sum "$APK" | cut -d' ' -f1)"
+          NEWS="$(awk -v v="## [$VER]" 'index($0, v) == 1 {on = 1; next} on && /^## \[/ {exit} on' CHANGELOG.md \
+            | sed -e 's/^### Fixed/**Fixed**/' -e 's/^### Added/**Added**/' -e 's/^### Changed/**Changed**/')"
+          {
+            echo "**RadioFilm Scanner** is a small, private, offline document scanner for Android, built around CT and MRI films, and also available as **DocScanner** for everyday paperwork."
+            echo
+            echo "No account, no cloud, no ads, and no internet permission at all."
+            echo
+            echo "### What's new in $VER"
+            echo "$NEWS"
+            echo
+            echo "### Install or update"
+            echo "1. Download **RadioFilm-Scanner-v$VER.apk** below"
+            echo "2. Open it and allow \"Install unknown apps\" if asked; if Play Protect warns about an unknown developer, choose **Install anyway**"
+            echo "3. Updating keeps your saved scans and settings"
+            echo
+            echo "Android 7.0 or newer. Full history in [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)."
+            echo
+            echo "SHA-256 of the APK: \`$SUM\`"
+          } > notes.md
+          cat notes.md
+          gh release create "v$VER" "$APK" --target "$GITHUB_SHA" --title "RadioFilm Scanner $VER" --notes-file notes.md
