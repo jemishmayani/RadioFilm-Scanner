@@ -557,7 +557,13 @@ public final class EditActivity extends BaseActivity {
         boolean changed = page.quad == null;
         if (!changed) for (int i = 0; i < 8; i++) if (Math.abs(q[i] - page.quad[i]) > 1e-4f) { changed = true; break; }
         if (changed) {
-            page.quad = q;
+            // anonymised areas are placed on the finished page: carry them through the new crop so they
+            // stay over the same names and IDs instead of sliding off them
+            boolean hadAreas = !page.redact.isEmpty();
+            int dropped = page.recrop(q);
+            if (hadAreas && (showError || dropped > 0)) Toast.makeText(this, dropped > 0
+                    ? "The new crop leaves out " + dropped + (dropped == 1 ? " anonymised area" : " anonymised areas") + ". The others moved with the crop; check they still cover what they should."
+                    : "Anonymised areas moved with the crop. Check they still cover what they should.", Toast.LENGTH_LONG).show();
             page.version++;
             session.save();
             baseStale = true;
@@ -892,7 +898,10 @@ public final class EditActivity extends BaseActivity {
     /** The page as it is right now, including crop handles that are not yet committed. */
     private Page current() {
         Page c = page.copy();
-        if (mode == MODE_CROP && cropView.hasImage() && cropView.isValid()) c.quad = cropView.getQuadNormalized();
+        if (mode == MODE_CROP && cropView.hasImage() && cropView.isValid()) {
+            float[] q = cropView.getQuadNormalized();
+            if (!EditHistory.sameQuad(c.quad, q)) c.recrop(q);   // areas follow, as they will when committed
+        }
         return c;
     }
 

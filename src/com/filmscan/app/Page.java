@@ -55,6 +55,26 @@ public final class Page {
         gridC = gr;
     }
 
+    /**
+     * Sets a new crop and carries the anonymised areas through it, so they stay over the same part of the
+     * photo. Returns how many areas the new crop leaves out entirely (those are removed).
+     */
+    public int recrop(float[] newQuad) {
+        int dropped = 0;
+        if (!redact.isEmpty()) {
+            float[] oldQ = quad == null ? com.filmscan.core.Geom.fullQuad(1, 1) : quad;
+            ArrayList<float[]> moved = new ArrayList<float[]>();
+            for (float[] r : redact) {
+                float[] m = com.filmscan.core.Redact.remap(r, oldQ, newQuad, rot);
+                if (m != null) moved.add(m); else dropped++;
+            }
+            redact.clear();
+            redact.addAll(moved);
+        }
+        quad = newQuad;
+        return dropped;
+    }
+
     /** Key for caches of rendered output; changes whenever an edit changes the result. */
     public String renderKey() { return id + ":" + version; }
 
