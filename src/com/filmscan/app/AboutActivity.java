@@ -16,8 +16,6 @@ import android.widget.Toast;
 /** The project's story, privacy promise, links and ways to support it. Links open in the browser. */
 public final class AboutActivity extends BaseActivity {
     static final String REPO = "https://github.com/jemishmayani/RadioFilm-Scanner";
-    /** Donation page shown in Support. */
-    static final String DONATE_URL = "https://buymeacoffee.com/jemishmayani";
 
     /**
      * The app has no internet permission (that is how scans stay private), so updates are checked in
@@ -152,7 +150,7 @@ public final class AboutActivity extends BaseActivity {
                 try { startActivity(Intent.createChooser(i, "Share the app")); } catch (Exception ignored) { }
             }
         });
-        if (DONATE_URL != null && !fromPlay(this)) link(R.drawable.ic_heart, "Buy me a coffee", "Support development: buymeacoffee.com/jemishmayani", DONATE_URL);
+        if (BuildFlags.DONATE_URL != null && !fromPlay(this)) link(R.drawable.ic_heart, "Buy me a coffee", BuildFlags.DONATE_LABEL, BuildFlags.DONATE_URL);
 
         section("Good to know");
         paragraph(Branding.name() + " is a scanning and sharing tool, not a medical device. Make diagnostic decisions "

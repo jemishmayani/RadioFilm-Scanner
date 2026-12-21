@@ -17,16 +17,21 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - name: Tests
         run: TAIL=40 bash test/run-tests.sh
+      - name: SDK platform matching targetSdkVersion
+        run: |
+          T="$(sed -n 's/.*android:targetSdkVersion="\([0-9]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+          [ -f "$ANDROID_HOME/platforms/android-$T/android.jar" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-$T" >/dev/null || echo "::warning::could not install platform android-$T"
       - name: Test APK
         run: |
           set -euo pipefail
           sed -i 's/android:label="RadioFilm Scanner"/android:label="RadioFilm Test"/g' AndroidManifest.xml
-          sed -i 's|"\$AAPT" package -f -M AndroidManifest.xml|"$AAPT" package -f --rename-manifest-package com.filmscan.app.test -M AndroidManifest.xml|' build.sh
-          grep -q rename-manifest-package build.sh
+          # its own share authority too, or Android refuses to install it next to the real app
+          sed -i 's/android:authorities="com.filmscan.app.share"/android:authorities="com.filmscan.app.test.share"/' AndroidManifest.xml
+          grep -q 'com.filmscan.app.test.share' AndroidManifest.xml
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias test -keyalg RSA -keysize 2048 -validity 30 \
             -storepass testtest -keypass testtest -dname "CN=RadioFilm test build" >/dev/null
           printf 'KEYSTORE=%s\nKEY_ALIAS=test\nKEYSTORE_PASSWORD=testtest\n' "$RUNNER_TEMP/test.jks" > signing.env
-          ./build.sh
+          RENAME_PACKAGE=com.filmscan.app.test ./build.sh
           mkdir -p out && cp dist/*.apk "out/RadioFilm-Test-$(git rev-parse --short HEAD).apk"
       - uses: actions/upload-artifact@v4
         with:

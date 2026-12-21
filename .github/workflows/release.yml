@@ -9,8 +9,10 @@
 #   RELEASE_KEY_ALIAS         the key's alias
 #   RELEASE_KEYSTORE_PASSWORD the keystore password
 #   RELEASE_KEY_PASSWORD      the key password (leave out if it is the same as the keystore password)
-# Without them nothing is published. Before building, the key's certificate is compared with the one
-# that signed the latest release, so a wrong key can never ship files that phones or Play refuse.
+# Without them nothing is published. Everything is built unsigned first; only then is the key written
+# to the runner, checked against the certificate that signed the latest release (so a wrong key can
+# never ship files that phones or Play refuse), used by apksigner and jarsigner, and deleted. No
+# downloaded tool runs while the key is on disk.
 name: release
 on:
   push:
@@ -25,6 +27,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       HAS_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+      # bundletool release to use. Set repository variables BUNDLETOOL_TAG (for example 1.18.1) to pin a
+      # version and BUNDLETOOL_SHA256 to its jar's checksum (printed in every run's log); unset = latest.
+      BUNDLETOOL_TAG: ${{ vars.BUNDLETOOL_TAG }}
+      BUNDLETOOL_SHA256: ${{ vars.BUNDLETOOL_SHA256 }}
     steps:
       - uses: actions/checkout@v4
       - name: What to build
@@ -53,6 +59,29 @@ jobs:
       - name: Tests
         if: steps.v.outputs.go == 'true'
         run: TAIL=40 bash test/run-tests.sh
+      - name: SDK platform matching targetSdkVersion
+        if: steps.v.outputs.go == 'true'
+        run: |
+          T="$(sed -n 's/.*android:targetSdkVersion="\([0-9]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+          [ -f "$ANDROID_HOME/platforms/android-$T/android.jar" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-$T" >/dev/null || echo "::warning::could not install platform android-$T"
+      - name: Build the APK (unsigned)
+        if: steps.v.outputs.apk == 'true'
+        run: |
+          set -euo pipefail
+          ./build.sh --unsigned
+      - name: Build the Play Store file (unsigned)
+        if: steps.v.outputs.aab == 'true'
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          export PATH="$BT:$PATH"
+          gh release download ${BUNDLETOOL_TAG:+"$BUNDLETOOL_TAG"} -R google/bundletool -p 'bundletool-all-*.jar' -D "$RUNNER_TEMP/bt"
+          export BUNDLETOOL="$(ls "$RUNNER_TEMP"/bt/bundletool-all-*.jar | head -1)"
+          echo "bundletool: $(basename "$BUNDLETOOL") sha256 $(sha256sum "$BUNDLETOOL" | cut -d' ' -f1)"
+          if [ -n "${BUNDLETOOL_SHA256:-}" ]; then
+            echo "$BUNDLETOOL_SHA256  $BUNDLETOOL" | sha256sum -c - || { echo "::error::bundletool does not match BUNDLETOOL_SHA256."; exit 1; }
+          fi
+          ./build.sh --play --unsigned
       - name: Signing key
         if: steps.v.outputs.go == 'true'
         env:
@@ -93,23 +122,15 @@ jobs:
             old_cert="$("$SIGNER" verify --print-certs prev/*.apk | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')"
             echo "$LAST: $old_cert"
             if [ "$key_cert" != "$old_cert" ]; then
-              echo "::error::This key is not the one that signed $LAST, so phones and Play would refuse the update. Nothing built."; exit 1
+              echo "::error::This key is not the one that signed $LAST, so phones and Play would refuse the update. Nothing signed."; exit 1
             fi
           fi
-      - name: Build the APK
+      - name: Sign the APK
         if: steps.v.outputs.apk == 'true'
-        run: ./build.sh
-      - name: Build the Play Store file
+        run: ./build.sh --sign-only
+      - name: Sign the Play Store file
         if: steps.v.outputs.aab == 'true'
-        run: |
-          set -euo pipefail
-          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          export PATH="$BT:$PATH"
-          export ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
-          gh release download -R google/bundletool -p 'bundletool-all-*.jar' -D "$RUNNER_TEMP/bt"
-          export BUNDLETOOL="$(ls "$RUNNER_TEMP"/bt/bundletool-all-*.jar | head -1)"
-          ./build-play.sh
-          jarsigner -verify "dist/RadioFilm-Scanner-v${{ steps.v.outputs.ver }}.aab" | tail -1
+        run: ./build.sh --sign-only --play
       - name: Forget the key
         if: always()
         run: rm -f signing.env "$RUNNER_TEMP/release.jks"
