@@ -29,4 +29,7 @@ public class SnapTest { public static void main(String[] a) throws Exception {
     }
   }
   System.out.printf("corner: ok %d/%d null %d meanErr %.2fpx | side: ok %d/%d null %d meanErr %.2fpx%n", okC,totC,nullC,sumC/(totC-nullC), okS,totS,nullS,sumS/(totS-nullS));
+  // floor a little below today's result (120/120 corners, 117/120 sides)
+  if (okC < totC * 95 / 100 || okS < totS * 92 / 100) { System.out.println("SNAPPING GOT WORSE"); System.exit(1); }
+  System.out.println("SNAPPING OK");
 }}

@@ -167,5 +167,8 @@ public class DetectTest {
             }
         }
         System.out.printf("accurate(<1%%): %d/%d  miss: %d  meanErr=%.2f%%%n", ok, trials, miss, sumErr / Math.max(1, trials - miss));
+        // floor set a little below today's result (20/24 accurate, 1 miss), so a real regression fails the run
+        if (ok < trials * 3 / 4 || miss > 2) { System.out.println("DETECTION GOT WORSE"); System.exit(1); }
+        System.out.println("DETECTION OK");
     }
 }

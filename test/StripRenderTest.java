@@ -55,5 +55,6 @@ public class StripRenderTest {
       System.out.printf("trial %2d sample=%d rot=%d out=%dx%d strips=%2d holes=%d maxDiff=%.5f %s%n",trial,s,rot,fw,fh,strips,holes,maxd,ok?"OK":"FAIL");
     }
     System.out.println(fails==0?"STRIPS MATCH ONE-PIECE RENDER":"FAILURES: "+fails);
+    if (fails > 0) System.exit(1);
   }
 }

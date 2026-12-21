@@ -44,5 +44,6 @@ public class SavedQueryTest {
     check(r[0] == at(2026, 12, 31, 0, 0) && r[1] == at(2027, 1, 1, 0, 0), "Yesterday across a year boundary");
     check(SavedQuery.range(SavedQuery.THIS_MONTH, jan1, 0, 0)[0] == at(2027, 1, 1, 0, 0), "This month on 1 January");
     System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+    if (fails > 0) System.exit(1);
   }
 }

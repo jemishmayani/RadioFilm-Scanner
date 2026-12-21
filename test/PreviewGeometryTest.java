@@ -73,5 +73,6 @@ public class PreviewGeometryTest {
     String ro=check("old phone, view shape momentarily wrong",1080,1440,1080,2000,new AffineTransform(),0);
     System.out.println(ro);
     System.out.println(fails==0?"NEW: ALL CASES UPRIGHT AND UNDISTORTED":"NEW: "+fails+" FAILED");
+    if (fails > 0) System.exit(1);
   }
 }

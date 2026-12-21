@@ -26,5 +26,6 @@ public class RedactTest {
     check(Redact.blurRadius(1800, 1200) == Math.round(1800 * 0.008f) && Redact.blurRadius(6000, 4000) > Redact.blurRadius(1800, 1200), "blur strength scales with image size (preview matches export)");
     check(Redact.blockSize(100, 100) >= 4, "pixel blocks never tiny");
     System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+    if (fails > 0) System.exit(1);
   }
 }

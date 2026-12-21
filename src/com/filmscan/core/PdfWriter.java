@@ -101,7 +101,9 @@ public final class PdfWriter {
         write("<< /Type /Pages /Kids [" + kids + "] /Count " + pageIds.size() + " >>\nendobj\n");
         int info = nextId++;
         beginObj(info);
-        write("<< /Title (" + escape(title) + ") /Producer (" + escape(producer) + ") >>\nendobj\n");
+        // The title is optional: the app leaves it out so a scan's name (often a patient's) is not hidden inside the file.
+        write("<< " + (title == null || title.trim().isEmpty() ? "" : "/Title " + text(title.trim()) + " ")
+                + "/Producer " + text(producer) + " >>\nendobj\n");
         long xref = pos;
         int size = nextId;
         StringBuilder sb = new StringBuilder();
@@ -124,12 +126,29 @@ public final class PdfWriter {
         return String.valueOf(Math.round(v * 100) / 100.0);
     }
 
-    private static String escape(String s) {
+    /**
+     * A PDF text string: plain ASCII as a literal, anything else (accents, Gujarati, Devanagari) as
+     * UTF-16 hex so viewers show it correctly instead of underscores.
+     */
+    static String text(String s) {
+        boolean ascii = true;
+        for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); if (c < 32 || c > 126) { ascii = false; break; } }
         StringBuilder b = new StringBuilder();
-        for (char c : s.toCharArray()) {
-            if (c == '(' || c == ')' || c == '\\') b.append('\\');
-            b.append(c < 128 ? c : '_');
+        if (ascii) {
+            b.append('(');
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == '(' || c == ')' || c == '\\') b.append('\\');
+                b.append(c);
+            }
+            return b.append(')').toString();
         }
-        return b.toString();
+        b.append("<FEFF");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 32) c = ' ';
+            b.append(String.format("%04X", (int) c));
+        }
+        return b.append('>').toString();
     }
 }

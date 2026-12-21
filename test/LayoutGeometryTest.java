@@ -35,5 +35,6 @@ public class LayoutGeometryTest {
     boolean cap = true; for (int n = 1; n <= 16; n++) for (boolean land : new boolean[]{false, true}) { int[] g = Collage.autoGrid(n, land); cap &= g[0] * g[1] >= n; }
     check(cap, "Auto grid always has room for 1-16 pages");
     System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+    if (fails > 0) System.exit(1);
   }
 }

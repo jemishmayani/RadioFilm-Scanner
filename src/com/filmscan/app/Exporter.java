@@ -157,7 +157,7 @@ public final class Exporter {
                 full.recycle();
             }
             if (pdf != null) {
-                pdf.finish(baseName);
+                pdf.finish(null);   // no title inside the file: the name is often a patient's
                 pdfOut.close();
                 pdfOut = null;
                 res.files = 1;

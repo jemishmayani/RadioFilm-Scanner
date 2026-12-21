@@ -14,17 +14,21 @@ public class FilterTest {
   }
   static int cl(int v){return v<0?0:v>255?255:v;}
   public static void main(String[] a) throws Exception {
-    // 1) band-equivalence test for every filter
+    // 1) band-equivalence test for every filter: processing in bands must look the same as in one piece
+    int bandFails = 0;
     BufferedImage f = photoOfFilm(300, 460, 0);
     int w=f.getWidth(), h=f.getHeight(); int[] base=f.getRGB(0,0,w,h,null,0,w);
     for (int fl=0; fl<Filters.COUNT; fl++){
       int[] p1=base.clone(), p2=base.clone();
       Filters.BAND_OVERRIDE=0; Filters.apply(new IntImage(p1,w,h), fl, 10, 20, 50);
       Filters.BAND_OVERRIDE=13; Filters.apply(new IntImage(p2,w,h), fl, 10, 20, 50);
-      int diff=0; for(int i=0;i<p1.length;i++) if(p1[i]!=p2[i]) diff++;
-      System.out.println(Filters.NAMES[fl]+": band mismatch pixels="+diff);
+      int diff=0, md=0; for(int i=0;i<p1.length;i++) { if(p1[i]!=p2[i]) diff++; for(int s=0;s<24;s+=8) md=Math.max(md, Math.abs(((p1[i]>>s)&255)-((p2[i]>>s)&255))); }
+      System.out.println(Filters.NAMES[fl]+": band mismatch pixels="+diff+" max level difference="+md);
+      if (md > 6) bandFails++;
     }
     Filters.BAND_OVERRIDE=0;
+    if (bandFails > 0) { System.out.println(bandFails + " FILTERS LOOK DIFFERENT WHEN PROCESSED IN BANDS"); System.exit(1); }
+    if (a.length == 0) { System.out.println("ALL PASSED (run with any argument for the visual sheet and timings)"); return; }
     // 2) visual sheet
     for (int type : new int[]{0,1}) {
       BufferedImage src = type==0? photoOfFilm(360,480,0) : photoOfFilm(360,480,1);
