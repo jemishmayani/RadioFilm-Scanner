@@ -63,6 +63,7 @@ import com.filmscan.core.EdgeDetector;
 import com.filmscan.core.Geom;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -170,8 +171,9 @@ public final class CameraActivity extends BaseActivity {
         }
         session.replacePhoto(old, fresh);
         if (app.isEditingSaved()) {
-            SavedStore.Entry e = app.editingEntry();
-            if (e != null) app.saved().refresh(e);
+            final SavedStore.Entry e = app.editingEntry();
+            // re-rendering the cover decodes the photo: do it off the UI thread
+            if (e != null) app.run(new Runnable() { @Override public void run() { app.saved().refresh(e); } });
         }
         return old;
     }
@@ -185,6 +187,9 @@ public final class CameraActivity extends BaseActivity {
         prefs = app.prefs();
         addMode = getIntent().getBooleanExtra(EXTRA_ADD, false);
         retakeId = addMode ? getIntent().getStringExtra(EXTRA_RETAKE) : null;
+        // photos shared in from another app start (or join) a new scan, never a saved scan that happens
+        // to be open for editing; the editor showing that scan closes itself when it sees this
+        if (!addMode && isShare(getIntent()) && app.isEditingSaved()) app.endEdit();
         session = app.session();
         Page target = session.find(retakeId);
         if (retakeId != null && target == null) retakeId = null;
@@ -363,9 +368,14 @@ public final class CameraActivity extends BaseActivity {
         out.putString("firstNewId", firstNewId);
     }
 
+    static boolean isShare(Intent i) {
+        return i != null && (Intent.ACTION_SEND.equals(i.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()));
+    }
+
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (!addMode && isShare(i) && app.isEditingSaved()) { app.endEdit(); session = app.session(); }
         handleShareIntent(i);
         handleSavedIntent(i);
     }
@@ -1903,6 +1913,7 @@ public final class CameraActivity extends BaseActivity {
 
     private void importUris(final List<Uri> uris) {
         if (uris.isEmpty()) return;
+        final Session target = session;   // the workspace this import belongs to, even if the screen changes
         final AlertDialog dlg = progressDialog(uris.size() == 1 ? "Finding the film edges…" : "Importing " + uris.size() + " photos…");
         app.run(new Runnable() {
             @Override
@@ -1920,15 +1931,30 @@ public final class CameraActivity extends BaseActivity {
                         String type = getContentResolver().getType(u);
                         String ext = type == null ? ".jpg" : type.contains("png") ? ".png" : type.contains("webp") ? ".webp"
                                 : (type.contains("heic") || type.contains("heif")) ? ".heic" : ".jpg";
-                        File f = session.newImageFile(ext);
+                        if (isOwnFile(u)) { failed++; continue; }
+                        File f = target.newImageFile(ext);
                         InputStream in = getContentResolver().openInputStream(u);
                         if (in == null) { failed++; continue; }
-                        OutputStream out = new FileOutputStream(f);
-                        byte[] buf = new byte[1 << 16];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        in.close();
-                        out.close();
+                        boolean copied = false;
+                        try {
+                            OutputStream out = new FileOutputStream(f);
+                            try {
+                                byte[] buf = new byte[1 << 16];
+                                int n;
+                                long total = 0;
+                                while ((n = in.read(buf)) > 0) {
+                                    total += n;
+                                    if (total > MAX_IMPORT_BYTES) throw new IOException("Image is too large");
+                                    out.write(buf, 0, n);
+                                }
+                                copied = true;
+                            } finally {
+                                out.close();
+                            }
+                        } finally {
+                            in.close();
+                            if (!copied) f.delete();
+                        }
                         Page p = new Page();
                         p.id = Session.newId();
                         p.file = f.getPath();
@@ -1951,8 +1977,8 @@ public final class CameraActivity extends BaseActivity {
                             finishAdd(placed.id);
                             return;
                         }
-                        for (Page p : added) session.pages.add(p);
-                        session.save();
+                        for (Page p : added) target.pages.add(p);
+                        target.save();
                         refreshPagesButton();
                         if (fails > 0) Toast.makeText(CameraActivity.this, fails + " file(s) could not be opened as images", Toast.LENGTH_LONG).show();
                         // open the first imported photo in the editor (crop mode); swipe for the rest
@@ -1964,6 +1990,24 @@ public final class CameraActivity extends BaseActivity {
                 });
             }
         });
+    }
+
+    /** Largest file accepted from the gallery or another app (a 200 MP photo is about 60 MB). */
+    private static final long MAX_IMPORT_BYTES = 150L << 20;
+
+    /**
+     * True for a file:// address inside this app's own storage. Another app could otherwise "share"
+     * one of our private files (another scan, settings) into a new scan and get it shown or exported.
+     */
+    private boolean isOwnFile(Uri u) {
+        if (!"file".equals(u.getScheme()) || u.getPath() == null) return false;
+        try {
+            String p = new File(u.getPath()).getCanonicalPath();
+            String own = new File(getApplicationInfo().dataDir).getCanonicalPath();
+            return p.startsWith(own + File.separator) || p.startsWith(getFilesDir().getParentFile().getCanonicalPath() + File.separator);
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     AlertDialog progressDialog(String msg) {

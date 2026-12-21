@@ -409,9 +409,17 @@ public final class SettingsActivity extends BaseActivity {
                 val.setText(AutoDelete.label(days));
                 val.setVisibility(View.VISIBLE);
                 if (days > 0 && !now.isEmpty()) {
-                    int n = app.saved().deleteExpired(days, prefs.editingId(), System.currentTimeMillis());
-                    app.notifySaved();
-                    toast(n + (n == 1 ? " old scan deleted" : " old scans deleted"));
+                    final String keep = prefs.editingId();
+                    app.run(new Runnable() {   // deleting many photos can take a moment: not on the UI thread
+                        @Override
+                        public void run() {
+                            final int n = app.saved().deleteExpired(days, keep, System.currentTimeMillis());
+                            app.notifySaved();
+                            app.ui(new Runnable() {
+                                @Override public void run() { if (!isFinishing()) toast(n + (n == 1 ? " old scan deleted" : " old scans deleted")); }
+                            });
+                        }
+                    });
                 }
             }
         };

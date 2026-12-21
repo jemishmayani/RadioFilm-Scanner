@@ -1326,6 +1326,13 @@ public final class EditActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (session != app.session()) {
+            // this workspace was closed elsewhere (for example photos were shared in from another app,
+            // which starts a new scan); its edits are already saved, so just step out of the way
+            Toast.makeText(this, "This scan was closed to start a new one. Your edits are saved.", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         if (session.pages.isEmpty()) { leave(); return; }
         if (session.find(page.id) == null) { page = session.pages.get(0); bindPage(); return; }
         if (!page.file.equals(boundFile)) { showRetaken(page.id); return; }   // photo replaced (retake)

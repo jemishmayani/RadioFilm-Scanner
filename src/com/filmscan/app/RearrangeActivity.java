@@ -178,6 +178,7 @@ public final class RearrangeActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         if (firstResume) { firstResume = false; return; }
+        if (session != app.session()) { finish(); return; }   // workspace closed elsewhere (edits are saved)
         if (session.pages.isEmpty()) { finish(); return; }
         if (session.find(page.id) == null) page = session.pages.get(0);
         show(true);   // a retake elsewhere may have changed the page

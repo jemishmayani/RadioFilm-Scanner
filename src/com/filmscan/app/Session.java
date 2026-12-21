@@ -115,13 +115,38 @@ public final class Session {
             o.put("pages", a);
             File tmp = new File(json.getPath() + ".tmp");
             FileOutputStream fo = new FileOutputStream(tmp);
-            fo.write(o.toString().getBytes("UTF-8"));
-            fo.getFD().sync();
-            fo.close();
-            tmp.renameTo(json);
+            try {
+                fo.write(o.toString().getBytes("UTF-8"));
+            } finally {
+                fo.close();
+            }
+            if (!tmp.renameTo(json)) throw new java.io.IOException("rename failed");
+            syncSoon(json);
         } catch (Exception e) {
             Log.w("FilmScan", "session save failed", e);
         }
+    }
+
+    /**
+     * save() runs on the UI thread after every edit, so it only writes and renames (fast, and readers see
+     * the new file at once); forcing it onto the flash storage, which can take a while on slow phones,
+     * happens here in the background, once for a burst of edits.
+     */
+    private static final java.util.concurrent.ExecutorService SYNC = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final java.util.Set<String> pendingSync = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    private static void syncSoon(final File f) {
+        if (!pendingSync.add(f.getPath())) return;
+        SYNC.execute(new Runnable() {
+            @Override
+            public void run() {
+                pendingSync.remove(f.getPath());
+                try {
+                    FileInputStream in = new FileInputStream(f);
+                    try { in.getFD().sync(); } finally { in.close(); }
+                } catch (Exception ignored) { }
+            }
+        });
     }
 
     private void load() {
