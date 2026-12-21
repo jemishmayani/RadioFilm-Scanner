@@ -30,6 +30,10 @@ public final class Prefs {
     public int autoDeleteDays() { return sp.getInt("autoDeleteDays", 0); }
     public void autoDeleteDays(int v) { sp.edit().putInt("autoDeleteDays", v).apply(); }
 
+    /** Blank the app in the recent apps screen and block screenshots (patient images on screen). */
+    public boolean hideInRecents() { return sp.getBoolean("hideInRecents", false); }
+    public void hideInRecents(boolean v) { sp.edit().putBoolean("hideInRecents", v).apply(); }
+
     public boolean batch() { return sp.getBoolean("batch", false); }
     public void batch(boolean v) { sp.edit().putBoolean("batch", v).apply(); }
 

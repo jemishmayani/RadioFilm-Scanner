@@ -30,6 +30,21 @@ public final class App extends Application {
             protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
         };
         autoDeleteSoon();
+        run(new Runnable() { @Override public void run() { clearOldShares(); } });
+    }
+
+    /**
+     * Copies made for Share (and PDF page leftovers) live in the cache. The receiving app reads them when
+     * the user shares, so anything older than a day is no longer needed: remove it, so patient images
+     * do not linger there.
+     */
+    void clearOldShares() {
+        long cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L;
+        java.io.File share = new java.io.File(getCacheDir(), "share");
+        java.io.File[] fs = share.listFiles();
+        if (fs != null) for (java.io.File f : fs) if (f.lastModified() < cutoff) f.delete();
+        java.io.File[] tmp = getCacheDir().listFiles();
+        if (tmp != null) for (java.io.File f : tmp) if (f.isFile() && f.getName().startsWith("pdfpage") && f.lastModified() < cutoff) f.delete();
     }
 
     private long autoDeleteRan;

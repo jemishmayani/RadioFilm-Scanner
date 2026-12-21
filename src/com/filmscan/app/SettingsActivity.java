@@ -65,6 +65,10 @@ public final class SettingsActivity extends BaseActivity {
         choice(R.drawable.ic_full, "Output size", new String[]{"Full resolution", "Up to 24 MP", "Up to 12 MP (smaller files)"}, mpVals,
                 new Getter() { public int get() { return prefs.maxMp(); } }, new Setter() { public void set(int v) { prefs.maxMp(v); } });
         autoDeleteRow();
+        toggle(R.drawable.ic_hide, "Hide scans from recent apps", "Shows a blank screen in the app switcher and blocks screenshots of the app",
+                prefs.hideInRecents(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { prefs.hideInRecents(on); applyPrivacy(SettingsActivity.this); }
+                });
         final int[] qVals = {100, 95, 85};
         choice(R.drawable.ic_tune, "JPEG quality", new String[]{"Maximum (100)", "High (95)", "Compact (85)"}, qVals,
                 new Getter() { public int get() { return prefs.quality(); } }, new Setter() { public void set(int v) { prefs.quality(v); } });

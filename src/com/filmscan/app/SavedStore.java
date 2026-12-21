@@ -269,6 +269,44 @@ public final class SavedStore {
     }
 
     private void load() {
+        loadIndex();
+        recoverOrphans();
+    }
+
+    /**
+     * Scan folders the index does not list (a damaged index, or the app closed in the middle of a save)
+     * would otherwise be invisible forever, and never reached by auto-delete. List them again.
+     */
+    private void recoverOrphans() {
+        File[] dirs = root.listFiles();
+        if (dirs == null) return;
+        boolean found = false;
+        for (File d : dirs) {
+            if (!d.isDirectory() || !d.getName().matches("[A-Za-z0-9-]{1,40}") || !new File(d, "pages.json").isFile()) continue;
+            boolean known = false;
+            for (Entry e : entries) if (e.id.equals(d.getName())) { known = true; break; }
+            if (known) continue;
+            Entry e = new Entry();
+            e.id = d.getName();
+            e.dir = d;
+            e.name = "Recovered scan";
+            e.format = "JPEG";
+            e.where = "";
+            e.time = new File(d, "pages.json").lastModified();
+            List<Page> ps = pages(e);
+            if (ps.isEmpty()) continue;
+            e.pages = ps.size();
+            entries.add(e);
+            found = true;
+        }
+        if (!found) return;
+        java.util.Collections.sort(entries, new java.util.Comparator<Entry>() {
+            @Override public int compare(Entry a, Entry b) { return Long.compare(b.time, a.time); }
+        });
+        saveIndex();
+    }
+
+    private void loadIndex() {
         if (!index.exists()) return;
         try {
             JSONArray a = new JSONArray(read(index));
@@ -287,6 +325,8 @@ public final class SavedStore {
             }
         } catch (Exception ex) {
             Log.w("RadioFilm", "saved load", ex);
+            entries.clear();
+            index.renameTo(new File(root, "index.damaged.json"));   // kept for troubleshooting; rebuilt from the folders
         }
     }
 

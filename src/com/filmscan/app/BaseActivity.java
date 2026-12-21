@@ -45,7 +45,14 @@ public abstract class BaseActivity extends Activity {
         super.onCreate(b);
         setRequestedOrientation(normalOrientation(this));
         edgeToEdge(getWindow());
+        applyPrivacy(this);
         Branding.applyTaskDescription(this);
+    }
+
+    /** Settings > Saving > Hide scans from recent apps: blank in the app switcher, no screenshots. */
+    static void applyPrivacy(Activity a) {
+        if (App.get().prefs().hideInRecents()) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
     /** Same look on every Android version: transparent bars over the app's own background. */
@@ -153,6 +160,7 @@ public abstract class BaseActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyPrivacy(this);
         if (accentAtCreate != App.get().prefs().accent()) {
             Ui.applyAccent(App.get().prefs().accent());
             recreate();

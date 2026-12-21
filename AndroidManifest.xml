@@ -18,6 +18,7 @@
         android:theme="@style/AppTheme"
         android:largeHeap="true"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:hardwareAccelerated="true">
 
         <!-- The app rotates its own camera preview; opt out of the system's compatibility rotation
