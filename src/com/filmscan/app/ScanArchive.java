@@ -42,18 +42,70 @@ final class ScanArchive {
 
     // ================================================================== UI entry points
 
-    static void askExport(Activity a, int req) {
+    /**
+     * Password chosen for the export now in progress: null = not asked yet (for example the app was
+     * closed while the file picker was open), empty = no password.
+     */
+    private static char[] pendingPassword;
+
+    static void askExport(final Activity a, final int req) {
         List<SavedStore.Entry> all = App.get().saved().list();
         if (all.isEmpty()) {
             Toast.makeText(a, "There are no saved scans to export yet.", Toast.LENGTH_LONG).show();
             return;
         }
+        int pad = Ui.dp(a, 20);
+        android.widget.LinearLayout col = new android.widget.LinearLayout(a);
+        col.setOrientation(android.widget.LinearLayout.VERTICAL);
+        col.setPadding(pad, Ui.dp(a, 8), pad, 0);
+        android.widget.TextView msg = new android.widget.TextView(a);
+        msg.setText("The backup contains your original photos, before anonymising. A password encrypts it, so only someone who knows the password can open it. There is no way to recover a forgotten password.");
+        col.addView(msg);
+        final android.widget.EditText pw1 = passwordField(a, "Password");
+        final android.widget.EditText pw2 = passwordField(a, "Repeat password");
+        col.addView(pw1);
+        col.addView(pw2);
+        final AlertDialog d = new AlertDialog.Builder(a).setTitle("Protect the backup?").setView(col)
+                .setPositiveButton("Use password", null)
+                .setNeutralButton("No password", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dlg, int w) { pendingPassword = new char[0]; pickExportFile(a, req, false); }
+                })
+                .setNegativeButton("Cancel", null).create();
+        d.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(android.content.DialogInterface di) {
+                d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new android.view.View.OnClickListener() {
+                    @Override
+                    public void onClick(android.view.View v) {
+                        String p1 = pw1.getText().toString(), p2 = pw2.getText().toString();
+                        if (p1.length() < 6) { pw1.setError("At least 6 characters"); return; }
+                        if (!p1.equals(p2)) { pw2.setError("The passwords are different"); return; }
+                        pendingPassword = p1.toCharArray();
+                        d.dismiss();
+                        pickExportFile(a, req, true);
+                    }
+                });
+            }
+        });
+        d.show();
+    }
+
+    private static android.widget.EditText passwordField(Activity a, String hint) {
+        android.widget.EditText e = new android.widget.EditText(a);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        return e;
+    }
+
+    private static void pickExportFile(Activity a, int req, boolean locked) {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("application/zip");
+        i.setType(locked ? "application/octet-stream" : "application/zip");
         String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-        i.putExtra(Intent.EXTRA_TITLE, Branding.name() + " scans " + day + ".zip");
+        i.putExtra(Intent.EXTRA_TITLE, Branding.name() + " scans " + day + (locked ? " (protected).backup" : ".zip"));
         try { a.startActivityForResult(i, req); } catch (ActivityNotFoundException e) {
+            pendingPassword = null;
             Toast.makeText(a, "No file app available", Toast.LENGTH_LONG).show();
         }
     }
@@ -62,7 +114,7 @@ final class ScanArchive {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
-        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"});
         try { a.startActivityForResult(i, req); } catch (ActivityNotFoundException e) {
             Toast.makeText(a, "No file app available", Toast.LENGTH_LONG).show();
         }
@@ -83,6 +135,17 @@ final class ScanArchive {
 
     static void runExport(final Activity a, final Uri uri) {
         final App app = App.get();
+        final char[] password = pendingPassword;
+        pendingPassword = null;
+        if (password == null) {
+            // the app was closed while the file picker was open, so the password choice is lost: never
+            // write the patient photos unprotected by accident
+            try { android.provider.DocumentsContract.deleteDocument(a.getContentResolver(), uri); } catch (Exception ignored) { }
+            new AlertDialog.Builder(a).setTitle("Export stopped").setMessage("The app was interrupted while choosing where to save. Please export again.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        final boolean locked = password.length > 0;
         final AlertDialog dlg = CameraActivity.progressDialog(a, "Preparing backup…");
         app.export.execute(new Runnable() {
             @Override
@@ -92,6 +155,10 @@ final class ScanArchive {
                 try {
                     OutputStream os = a.getContentResolver().openOutputStream(uri, "w");
                     if (os == null) throw new IOException("Could not open the file");
+                    if (locked) {
+                        app.ui(new Runnable() { @Override public void run() { CameraActivity.setProgress(dlg, "Preparing encryption…", 0, 1); } });
+                        os = com.filmscan.core.Vault.encrypt(new java.io.BufferedOutputStream(os, 1 << 16), password);
+                    }
                     try {
                         n = write(app.saved(), os, new Progress() {
                             @Override
@@ -103,6 +170,7 @@ final class ScanArchive {
                         });
                     } finally {
                         os.close();
+                        java.util.Arrays.fill(password, '\0');
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "backup export", t);
@@ -120,7 +188,8 @@ final class ScanArchive {
                             new AlertDialog.Builder(a).setTitle("Scans exported")
                                     .setMessage(fn + (fn == 1 ? " scan was" : " scans were") + " saved to the backup file, with their original photos and all edits.\n\n"
                                             + "To restore them, install the app on the other phone (or the other version), then go to Settings → Import scans.\n\n"
-                                            + "The file contains your scans unencrypted. Keep it somewhere private.")
+                                            + (locked ? "The file is encrypted with your password. Without the password it cannot be opened, by you or anyone else."
+                                                      : "The file contains your scans, including the original photos before anonymising, unencrypted. Keep it somewhere private."))
                                     .setPositiveButton("OK", null).show();
                         }
                     }
@@ -130,6 +199,29 @@ final class ScanArchive {
     }
 
     static void runImport(final Activity a, final Uri uri) {
+        boolean locked;
+        try {
+            InputStream in = a.getContentResolver().openInputStream(uri);
+            if (in == null) throw new IOException("Could not open the file");
+            try { locked = com.filmscan.core.Vault.isVault(new java.io.BufferedInputStream(in, 64)); } finally { in.close(); }
+        } catch (Exception e) {
+            new AlertDialog.Builder(a).setTitle("Import failed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK", null).show();
+            return;
+        }
+        if (!locked) { runImport(a, uri, null); return; }
+        final android.widget.EditText pw = passwordField(a, "Password");
+        int pad = Ui.dp(a, 20);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(a);
+        box.setPadding(pad, Ui.dp(a, 8), pad, 0);
+        box.addView(pw);
+        new AlertDialog.Builder(a).setTitle("Password for this backup").setView(box)
+                .setPositiveButton("Import", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { runImport(a, uri, pw.getText().toString().toCharArray()); }
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private static void runImport(final Activity a, final Uri uri, final char[] password) {
         final App app = App.get();
         final AlertDialog dlg = CameraActivity.progressDialog(a, "Reading backup…");
         app.export.execute(new Runnable() {
@@ -140,6 +232,11 @@ final class ScanArchive {
                 try {
                     InputStream in = a.getContentResolver().openInputStream(uri);
                     if (in == null) throw new IOException("Could not open the file");
+                    if (password != null) {
+                        app.ui(new Runnable() { @Override public void run() { CameraActivity.setProgress(dlg, "Checking the password…", 0, 1); } });
+                        in = com.filmscan.core.Vault.decrypt(new java.io.BufferedInputStream(in, 1 << 16), password);
+                        java.util.Arrays.fill(password, '\0');
+                    }
                     try {
                         r = read(app.saved(), in, new Progress() {
                             @Override
