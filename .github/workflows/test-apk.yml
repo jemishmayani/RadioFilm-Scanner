@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
       - name: Tests
         run: TAIL=40 bash test/run-tests.sh
@@ -31,8 +31,21 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias test -keyalg RSA -keysize 2048 -validity 30 \
             -storepass testtest -keypass testtest -dname "CN=RadioFilm test build" >/dev/null
           printf 'KEYSTORE=%s\nKEY_ALIAS=test\nKEYSTORE_PASSWORD=testtest\n' "$RUNNER_TEMP/test.jks" > signing.env
-          RENAME_PACKAGE=com.filmscan.app.test ./build.sh
+          # same two steps as a release: build unsigned, then sign
+          RENAME_PACKAGE=com.filmscan.app.test ./build.sh --unsigned
+          ./build.sh --sign-only
           mkdir -p out && cp dist/*.apk "out/RadioFilm-Test-$(git rev-parse --short HEAD).apk"
+      - name: Play bundle builds and signs the way a release does
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          gh release download -R google/bundletool -p 'bundletool-all-*.jar' -D "$RUNNER_TEMP/bt"
+          export BUNDLETOOL="$(ls "$RUNNER_TEMP"/bt/bundletool-all-*.jar | head -1)"
+          ./build.sh --play --unsigned
+          ./build.sh --sign-only --play
+          ls -l dist/*.aab
       - uses: actions/upload-artifact@v4
         with:
           name: test-apk
