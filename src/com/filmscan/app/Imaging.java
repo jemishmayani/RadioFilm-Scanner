@@ -215,7 +215,7 @@ public final class Imaging {
     public static Bitmap renderPreview(Page p, Bitmap upright, int maxSide) {
         int bw = upright.getWidth(), bh = upright.getHeight();
         float[] q = quadPx(p, bw, bh);
-        double[] sz = Geom.outputSize(q, bw, bh, p.focal);
+        double[] sz = Geom.outputSize(q, bw, bh, p.focal, com.filmscan.core.FilmSizes.ratio(p.shape));
         double s = Math.min(1.0, maxSide / Math.max(sz[0], sz[1]));
         int ow = (int) Math.max(1, Math.round(sz[0] * s)), oh = (int) Math.max(1, Math.round(sz[1] * s));
         return warp(upright, q, ow, oh, p.rot);
@@ -242,7 +242,7 @@ public final class Imaging {
     public static Bitmap renderFull(Page p, long maxPixels) {
         int W = p.rawW, H = p.rawH, dw = p.dispW(), dh = p.dispH();
         float[] qd = quadPx(p, dw, dh);
-        double[] sz = Geom.outputSize(qd, dw, dh, p.focal);
+        double[] sz = Geom.outputSize(qd, dw, dh, p.focal, com.filmscan.core.FilmSizes.ratio(p.shape));
         double f = Math.min(1.0, Math.sqrt(maxPixels / (sz[0] * sz[1])));
         int outW = (int) Math.max(1, Math.round(sz[0] * f)), outH = (int) Math.max(1, Math.round(sz[1] * f));
         float[] qr = new float[8];
@@ -424,7 +424,7 @@ public final class Imaging {
                 if (type == com.filmscan.core.Redact.BOX) {
                     c.drawRect(left, top, right, bottom, black);
                 } else if (type == com.filmscan.core.Redact.PIXELATE) {
-                    int bs = com.filmscan.core.Redact.blockSize(W, H);
+                    int bs = com.filmscan.core.Redact.blockSize(W, H, rw, rh);
                     int cols = Math.max(1, (rw + bs - 1) / bs), rows = Math.max(1, (rh + bs - 1) / bs);
                     Bitmap region = reduced(b, left, top, rw, rh, 1_000_000);
                     int sw = region.getWidth(), sh = region.getHeight();
@@ -440,7 +440,7 @@ public final class Imaging {
                         }
                     }
                 } else {
-                    int radius = com.filmscan.core.Redact.blurRadius(W, H);
+                    int radius = com.filmscan.core.Redact.blurRadius(W, H, rw, rh);
                     // blur a small copy (radius about 4 px there), then stretch it back smoothly
                     float k = Math.max(1f, radius / 4f);
                     k = Math.max(k, (float) Math.sqrt(rw * (double) rh / 1_000_000.0));

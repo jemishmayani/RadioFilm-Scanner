@@ -147,7 +147,7 @@ After approval, create a **Production** release with the same (or a newer) bundl
 
 ## 6. Future updates
 
-The Play build never contains the Buy me a coffee link: `build-play.sh` removes it, because Google Play does not allow links to outside payment methods, including donations. The GitHub APK (`build.sh`) keeps it.
+The Play build never contains the Buy me a coffee link: `build.sh --play` (or `build-play.sh`) compiles it without the link and stops if the link is still in the app, because Google Play does not allow links to outside payment methods, including donations. The GitHub APK (`build.sh`) keeps it.
 
 
-Each update needs a higher version code (`android:versionCode` in `AndroidManifest.xml`). Build the bundle with `./build-play.sh` (set `ANDROID_JAR` and `BUNDLETOOL`; see the script), upload it to the track you want, and add release notes. Keep publishing the GitHub APK too if you want; the two copies stay separate.
+Each update needs a higher version code (`android:versionCode` in `AndroidManifest.xml`). Build the bundle with `./build.sh --play` (set `BUNDLETOOL`; see the script), or let the release workflow attach it to the GitHub release, upload it to the track you want, and add release notes. Keep publishing the GitHub APK too if you want; the two copies stay separate.

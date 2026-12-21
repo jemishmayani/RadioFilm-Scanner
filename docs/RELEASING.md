@@ -46,6 +46,8 @@ Every version must be signed with **the same key**. If you sign with a different
 
 `.github/workflows/release.yml` publishes a release by itself whenever `main` has a version that has no release yet: it runs the tests, checks your key is the one that signed the last release, builds and signs the APK and the Google Play .aab, then tags and publishes both with that version's CHANGELOG notes. If a release has no .aab yet, it builds just that and adds it. So steps 2 and 3 above, pushed to `main`, are all a release needs.
 
+Everything is built unsigned first; only then is the key written to the runner, checked against the last release's certificate, used to sign, and deleted, so no downloaded tool runs while the key is on disk. Every run's log shows the bundletool version and its SHA-256; to pin it, add repository variables (Settings > Secrets and variables > Actions > Variables) `BUNDLETOOL_TAG` (for example `1.18.1`) and `BUNDLETOOL_SHA256` (the checksum from the log).
+
 It needs your key in the repository secrets once (Settings > Secrets and variables > Actions): `RELEASE_KEYSTORE_BASE64` (the .jks file, base64-encoded), `RELEASE_KEY_ALIAS`, `RELEASE_KEYSTORE_PASSWORD` and, if different, `RELEASE_KEY_PASSWORD`. With the GitHub CLI, from this folder:
 
 ```bash

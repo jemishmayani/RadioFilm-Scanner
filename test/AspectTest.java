@@ -101,6 +101,21 @@ public class AspectTest {
     check(Math.abs(fs3 - fs1) < 0.01, "16:9 photo from the same sensor, same focal length");
     check(Geom.focalFromSensor(0, 6.17, 4.55, 4032, 3024, 4032, 3024, 4032, 3024) == 0, "missing lens is unknown");
 
+    // a chosen film size sets the shape; the photo decides which side is long, and the long side keeps its length
+    float[] tall = {1000, 500, 2000, 520, 2050, 1900, 980, 1880};     // a portrait film seen at an angle
+    double[] f14 = Geom.outputSize(tall, 4000, 3000, 0.75, FilmSizes.ratio(1));
+    check(Math.abs(f14[1] / f14[0] - 17 / 14.0) < 1e-6, String.format("14 x 17 in film comes out 14:17 (%.0f x %.0f)", f14[0], f14[1]));
+    double[] auto = Geom.outputSize(tall, 4000, 3000, 0.75, 0);
+    check(Math.abs(Math.max(f14[0], f14[1]) - Math.max(auto[0], auto[1])) < 1e-6, "long side keeps its length");
+    float[] wide = {500, 1000, 1880, 980, 1900, 2050, 520, 2000};
+    double[] fw = Geom.outputSize(wide, 4000, 3000, 0.75, FilmSizes.ratio(1));
+    check(fw[0] > fw[1] && Math.abs(fw[0] / fw[1] - 17 / 14.0) < 1e-6, "landscape film stays landscape");
+    check(FilmSizes.ratio(0) == 0 && FilmSizes.ratio(99) == 0 && FilmSizes.ratio(-1) == 0, "automatic and unknown sizes work it out");
+    boolean allSet = true; for (int i = 1; i < FilmSizes.count(); i++) allSet &= FilmSizes.ratio(i) >= 1;
+    check(allSet, "every size has a ratio");
+    double[] sq = Geom.outputSize(tall, 4000, 3000, 0.75, FilmSizes.ratio(3));
+    check(Math.abs(sq[0] - sq[1]) < 1e-6, "14 x 14 in comes out square");
+
     if (fails > 0) { System.out.println(fails + " FAILED"); System.exit(1); }
     System.out.println("all aspect tests passed");
   }

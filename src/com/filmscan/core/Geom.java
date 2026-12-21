@@ -129,6 +129,22 @@ public final class Geom {
      * the page by 20% or more.
      */
     public static double[] outputSize(float[] q, double imgW, double imgH, double focal) {
+        return outputSize(q, imgW, imgH, focal, 0);
+    }
+
+    /**
+     * As above, but with a known shape: {@code knownRatio} is the real long side / short side (a standard
+     * film size, see FilmSizes; 0 = work it out). Which side is the long one follows the photo, and the
+     * longer measured side keeps its length.
+     */
+    public static double[] outputSize(float[] q, double imgW, double imgH, double focal, double knownRatio) {
+        if (knownRatio >= 1) {
+            double[] est = outputSize(q, imgW, imgH, focal, 0);
+            double w0 = est[0], h0 = est[1];
+            double r = w0 >= h0 ? knownRatio : 1 / knownRatio;   // width / height
+            double longSide = Math.max(w0, h0);
+            return r >= 1 ? new double[]{longSide, longSide / r} : new double[]{longSide * r, longSide};
+        }
         double top = dist(q, 0, 1), bottom = dist(q, 3, 2), left = dist(q, 0, 3), right = dist(q, 1, 2);
         double w0 = Math.max(top, bottom), h0 = Math.max(left, right);
         if (h0 < 1 || w0 < 1) return new double[]{Math.max(1, w0), Math.max(1, h0)};

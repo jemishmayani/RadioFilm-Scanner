@@ -4,7 +4,7 @@
 
 Photograph a film on a lightbox (or a report, a prescription, a whiteboard), and the app finds the edges, straightens the perspective, enhances it, and saves a clean full-resolution JPEG, PNG or PDF. No account, no cloud, no ads. The app does not even request internet access.
 
-![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84) ![Targets Android 16](https://img.shields.io/badge/targets-Android%2016-3DDC84) ![APK size](https://img.shields.io/badge/APK-~380%20KB-blue) ![No internet permission](https://img.shields.io/badge/internet%20permission-none-success) ![Version](https://img.shields.io/badge/version-1.11.1-orange)
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84) ![Targets Android 16](https://img.shields.io/badge/targets-Android%2016-3DDC84) ![APK size](https://img.shields.io/badge/APK-~380%20KB-blue) ![No internet permission](https://img.shields.io/badge/internet%20permission-none-success) ![Version](https://img.shields.io/github/v/release/jemishmayani/RadioFilm-Scanner?label=version&color=orange)
 
 <p align="center">
   <img src="docs/camera.jpg" width="24%" alt="Camera with live edge detection">
@@ -41,14 +41,14 @@ Every feature is available in both. Switch any time in **Settings > Appearance >
 
 ### Crop and edit (one full-screen editor)
 - Opens in **crop mode** with the detected edges. Drag a corner or a whole edge; a magnifier shows the pixels under your finger, and handles **snap to the nearest film or paper edge**. Pinch to zoom, pan with two fingers, double-tap to zoom in or back to fit.
-- **Perspective correction with true aspect ratio**, so results are not squashed.
+- **Perspective correction with true aspect ratio**, so results are not squashed, using the phone's real lens. For photos without lens details (for example images forwarded through messaging apps), set the crop to a standard **film or paper size** (14 × 17 in, 35 × 43 cm, 10 × 12 in, A4 and more).
 - **Undo and redo** for every edit, **Reset** in each tool, and "Reset all edits" to return a page to the original photo. Editing is non-destructive: the original photo is never changed.
 - **Thumbnail strip** to jump to any page, swipe between pages, and **+** to add pages.
 - **Retake** any page: one new photo goes back into the same place, so page numbers never change, and the page keeps its filter, adjustments and anonymised areas.
 - **Preview** before export: swipe through the finished pages like a gallery, pinch to zoom, rotate, retake, delete or reorder them, or jump back to crop, filters or anonymise. The flow is Scan > Edit > Preview > Export.
 - **11 filters:** No effects, Auto, Pro color, Grayscale, **X-ray enhance**, **X-ray detail**, Negative, High contrast, Brighten, Whiteboard, B&W document. Brightness, contrast and sharpness, with **Apply to all** pages.
 - Rotate, **split multi-slice films into panels** (up to 8 x 8, each saved as its own image), and duplicate a page to crop a second area.
-- **Anonymise** patient details with a **black box**, **blur** or **pixelate** before sharing. Black box is the safest choice for names and IDs.
+- **Anonymise** patient details with a **black box**, **blur** or **pixelate** before sharing. Black box is the safest choice for names and IDs. Anonymised areas stay on the same content if you change the crop later.
 
 ### Save and share
 - **JPEG, PNG (lossless) or multi-page PDF**, always rendered from the full-resolution original, with a progress bar.
@@ -68,7 +68,7 @@ Every feature is available in both. Switch any time in **Settings > Appearance >
 - Save format, output size limit, JPEG quality, and where files go.
 - File naming and fully customisable name suggestion sets.
 - App name and icon (RadioFilm Scanner or DocScanner) and accent colour.
-- **Export and import scans**: every saved scan, with its original photos and all edits, in one .zip file. Use it to move scans to a new phone or between the GitHub and Google Play versions.
+- **Export and import scans**: every saved scan, with its original photos and all edits, in one file, optionally **protected with a password** (AES-256 encryption). Use it to move scans to a new phone or between the GitHub and Google Play versions.
 - **Auto-delete old scans** after 30, 90, 180 days or a year (off by default), so patient images do not pile up on the phone. Exported files are never touched.
 - **Export and import all settings** to a file.
 - Camera: auto-capture, edge snap, grid, shutter sound, and a viewfinder rotation override for unusual devices.
@@ -76,6 +76,8 @@ Every feature is available in both. Switch any time in **Settings > Appearance >
 
 ### Privacy
 - No internet permission, no account, no analytics, no ads.
+- Scans are excluded from Android's cloud backup and phone-to-phone transfer; move them on purpose with Export scans.
+- Optional **Hide scans from recent apps**: a blank screen in the app switcher and no screenshots.
 - Permissions: camera, plus storage on Android 9 and older (for saving to the gallery).
 - Links in the app (source code, updates, donations) open in your browser; the app itself cannot connect to anything.
 
@@ -120,10 +122,11 @@ The project uses no Gradle: a single script calls the Android SDK tools directly
 ```bash
 cp signing.env.example signing.env   # then edit: key path, alias, passwords
 ./build.sh                           # -> dist/RadioFilm-Scanner-v<version>.apk
+./build.sh --play                    # -> dist/RadioFilm-Scanner-v<version>.aab (needs BUNDLETOOL)
 ```
-`build.sh` looks for the SDK in `ANDROID_HOME` (or `ANDROID_SDK_ROOT`). You can also set `BUILD_TOOLS` and `ANDROID_JAR` yourself. On Windows, run it from Git Bash or WSL.
+`build.sh` looks for the SDK in `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) and uses the platform that matches `targetSdkVersion` (android-36), so a preview platform on your machine is never picked by accident. You can also set `BUILD_TOOLS` and `ANDROID_JAR` yourself. `--unsigned` builds without the key and `--sign-only` signs afterwards. On Windows, run it from Git Bash or WSL.
 
-Released APKs are compiled against the `android-23` platform library and target Android 16 (API 36); newer Android features are reached safely at run time.
+Released APKs are compiled against the android-36 platform and target Android 16 (API 36); features newer than Android 7 are reached safely at run time.
 
 ## Tests
 
@@ -133,13 +136,13 @@ The image-processing core is plain Java and is tested on the desktop:
 ./test/run-tests.sh
 ```
 
-It covers edge detection, corner and edge snapping, aspect-ratio estimation, filters, viewfinder orientation maths for phones and tablets, the anonymise effects, PDF page and layout geometry, Saved scans search and date filters (including day, month and year boundaries), and a pixel-by-pixel check that the memory-saving strip renderer matches a single-piece render exactly.
+Every test fails the run (and CI) when a check fails. They cover edge detection, corner and edge snapping, aspect-ratio estimation, filters, viewfinder orientation maths for phones and tablets, the anonymise effects, PDF page and layout geometry, Saved scans search and date filters (including day, month and year boundaries), the PDF writer's file structure, password-protected backups (including wrong passwords and damaged files), anonymised areas following a new crop, standard film sizes, and a pixel-by-pixel check that the memory-saving strip renderer matches a single-piece render exactly.
 
 ## Project structure
 
 ```
 AndroidManifest.xml
-build.sh                     build + sign without Gradle
+build.sh                     build + sign without Gradle (APK, or --play for the .aab)
 src/com/filmscan/core/       pure-Java imaging: edge detection, snapping, perspective,
                              filters, anonymise effects, PDF writer
                              and page/layout geometry (desktop-testable)

@@ -27,6 +27,9 @@ public class RedactTest {
     check(uniformOk, "pixelate of a flat colour keeps the colour");
     check(Redact.blurRadius(1800, 1200) == Math.round(1800 * 0.008f) && Redact.blurRadius(6000, 4000) > Redact.blurRadius(1800, 1200), "blur strength scales with image size (preview matches export)");
     check(Redact.blockSize(100, 100) >= 4, "pixel blocks never tiny");
+    check(Redact.blurRadius(4000, 3000, 2000, 200) >= 50, "a wide band of large print gets a strong blur");
+    check(Redact.blockSize(4000, 3000, 2000, 150) >= 50, "pixel blocks at least a third of the area's height");
+    check(Redact.blurRadius(4000, 3000, 20, 20) == Redact.blurRadius(4000, 3000), "small areas keep the whole-image strength");
     // areas follow the crop
     float[] full = {0, 0, 1, 0, 1, 1, 0, 1};
     float[] box = {0.6f, 0.2f, 0.8f, 0.3f, Redact.BLUR};

@@ -20,6 +20,20 @@ public final class Redact {
         return Math.max(3, Math.round(Math.max(imgW, imgH) * 0.008f));
     }
 
+    /**
+     * Blur strength for one area: at least the whole-image strength, and at least a quarter of the area's
+     * short side, so large print (a hospital name across the top of a film) is not left readable.
+     * Both scale with the image, so the preview and the export still match.
+     */
+    public static int blurRadius(int imgW, int imgH, int areaW, int areaH) {
+        return Math.max(blurRadius(imgW, imgH), Math.round(Math.min(areaW, areaH) * 0.25f));
+    }
+
+    /** Pixel block size for one area: at least a third of its short side (at most three blocks across a line of text). */
+    public static int blockSize(int imgW, int imgH, int areaW, int areaH) {
+        return Math.max(blockSize(imgW, imgH), Math.round(Math.min(areaW, areaH) / 3f));
+    }
+
     public static int blockSize(int imgW, int imgH) {
         return Math.max(4, Math.round(Math.max(imgW, imgH) * 0.014f));
     }

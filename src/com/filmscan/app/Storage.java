@@ -43,7 +43,7 @@ public final class Storage {
         for (Page p : pages) {
             int dw = p.dispW(), dh = p.dispH();
             if (dw <= 0 || dh <= 0) continue;
-            double[] sz = Geom.outputSize(Imaging.quadPx(p, dw, dh), dw, dh, p.focal);
+            double[] sz = Geom.outputSize(Imaging.quadPx(p, dw, dh), dw, dh, p.focal, com.filmscan.core.FilmSizes.ratio(p.shape));
             double px = Math.min(maxPx, sz[0] * sz[1]);
             if (format == Exporter.PDF) {
                 int cap = PdfQuality.maxSide(prefs.pdfQuality());

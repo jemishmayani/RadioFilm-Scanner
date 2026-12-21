@@ -265,8 +265,10 @@ public final class EditActivity extends BaseActivity {
         LinearLayout full = Ui.tool(this, R.drawable.ic_full, "Whole photo");
         toolSnap = Ui.tool(this, R.drawable.ic_magnet, "Edge snap");
         LinearLayout resetCrop = Ui.tool(this, R.drawable.ic_restore, "Reset");
+        toolShape = Ui.tool(this, R.drawable.ic_film, "Film size");
         p.addView(detect, Ui.weight(1));
         p.addView(full, Ui.weight(1));
+        p.addView(toolShape, Ui.weight(1));
         p.addView(toolSnap, Ui.weight(1));
         p.addView(resetCrop, Ui.weight(1));
         resetCrop.setOnClickListener(new View.OnClickListener() {
@@ -279,6 +281,7 @@ public final class EditActivity extends BaseActivity {
             }
         });
         Ui.setToolActive(toolSnap, app.prefs().snap());
+        toolShape.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseShape(); } });
         detect.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { redetect(true); } });
         full.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -300,6 +303,30 @@ public final class EditActivity extends BaseActivity {
             }
         });
         return p;
+    }
+
+    private LinearLayout toolShape;
+
+    /** Sets the page to a standard film size, for photos whose shape cannot be worked out exactly. */
+    private void chooseShape() {
+        final String[] names = com.filmscan.core.FilmSizes.NAMES;
+        new android.app.AlertDialog.Builder(this).setTitle("Film or paper size")
+                .setSingleChoiceItems(names, page.shape, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        d.dismiss();
+                        if (which == page.shape) return;
+                        snapshot();
+                        page.shape = which;
+                        page.version++;
+                        session.save();
+                        baseStale = true;
+                        stripSoon();
+                        Ui.setToolActive(toolShape, page.shape != 0);
+                        Toast.makeText(EditActivity.this, which == 0 ? "The shape is worked out from the photo"
+                                : "Page set to " + com.filmscan.core.FilmSizes.name(which), Toast.LENGTH_SHORT).show();
+                    }
+                }).setNegativeButton("Cancel", null).show();
     }
 
     private TextView applyAllButton() {
@@ -591,6 +618,7 @@ public final class EditActivity extends BaseActivity {
         zoomView.setGrid(page.gridR, page.gridC);
         zoomView.setBoxes(page.redact);
         Ui.setToolActive(toolGrid, page.hasGrid());
+        if (toolShape != null) Ui.setToolActive(toolShape, page.shape != 0);
         upright = null;
         base = null;
         beforeFull = null;

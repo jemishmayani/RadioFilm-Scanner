@@ -63,7 +63,6 @@ import com.filmscan.core.EdgeDetector;
 import com.filmscan.core.Geom;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -1006,6 +1005,7 @@ public final class CameraActivity extends BaseActivity {
             activeArray = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
             float[] fl = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
             lensFocalMm = fl != null && fl.length > 0 ? fl[0] : 0f;
+            shotFocalMm = 0f;
             sensorMm = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
             pixelArray = ch.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
             Integer ma = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF), me = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE);
@@ -1530,6 +1530,8 @@ public final class CameraActivity extends BaseActivity {
         private void process(CaptureResult r) {
             Integer afNow = r.get(CaptureResult.CONTROL_AF_STATE);
             if (afNow != null) lastAfState = afNow;
+            Float fl = r.get(CaptureResult.LENS_FOCAL_LENGTH);   // the lens actually in use right now
+            if (fl != null && fl > 0) shotFocalMm = fl;
             long waited = SystemClock.uptimeMillis() - waitStart;
             switch (state) {
                 case ST_WAIT_LOCK: {
@@ -1709,7 +1711,11 @@ public final class CameraActivity extends BaseActivity {
     }
 
     /** Focal length of the open camera for a w x h photo, in units of its long side; 0 if unknown. */
+    /** Focal length the camera reported for its latest frame (mm); 0 until the first frame. */
+    private volatile float shotFocalMm;
+
     private float cameraFocal(int w, int h) {
+        float lensFocalMm = shotFocalMm > 0 ? shotFocalMm : this.lensFocalMm;
         Rect a = activeArray;
         android.util.SizeF mm = sensorMm;
         Size px = pixelArray;
@@ -1919,7 +1925,7 @@ public final class CameraActivity extends BaseActivity {
             @Override
             public void run() {
                 final List<Page> added = new ArrayList<Page>();
-                int failed = 0;
+                int failed = 0, heic = 0;
                 int index = 0;
                 for (Uri u : uris) {
                     if (retakePage > 0 && !added.isEmpty()) break;   // a retake uses one photo
@@ -1928,38 +1934,19 @@ public final class CameraActivity extends BaseActivity {
                         @Override public void run() { setProgress(dlg, "Importing photo " + num + " of " + uris.size() + "…", num - 1, uris.size()); }
                     });
                     try {
-                        String type = getContentResolver().getType(u);
-                        String ext = type == null ? ".jpg" : type.contains("png") ? ".png" : type.contains("webp") ? ".webp"
-                                : (type.contains("heic") || type.contains("heif")) ? ".heic" : ".jpg";
-                        if (isOwnFile(u)) { failed++; continue; }
+                        String ext = PhotoImport.extension(getContentResolver().getType(u));
+                        if (PhotoImport.isOwnFile(CameraActivity.this, u)) { failed++; continue; }
                         File f = target.newImageFile(ext);
-                        InputStream in = getContentResolver().openInputStream(u);
-                        if (in == null) { failed++; continue; }
-                        boolean copied = false;
-                        try {
-                            OutputStream out = new FileOutputStream(f);
-                            try {
-                                byte[] buf = new byte[1 << 16];
-                                int n;
-                                long total = 0;
-                                while ((n = in.read(buf)) > 0) {
-                                    total += n;
-                                    if (total > MAX_IMPORT_BYTES) throw new IOException("Image is too large");
-                                    out.write(buf, 0, n);
-                                }
-                                copied = true;
-                            } finally {
-                                out.close();
-                            }
-                        } finally {
-                            in.close();
-                            if (!copied) f.delete();
-                        }
+                        if (!PhotoImport.copy(getContentResolver(), u, f)) { failed++; continue; }
                         Page p = new Page();
                         p.id = Session.newId();
                         p.file = f.getPath();
                         p.filter = com.filmscan.core.Filters.ORIGINAL;
-                        if (!Imaging.probe(p)) { f.delete(); failed++; continue; }
+                        if (!Imaging.probe(p)) {
+                            f.delete(); failed++;
+                            if (".heic".equals(ext) && android.os.Build.VERSION.SDK_INT < 28) heic++;
+                            continue;
+                        }
                         Imaging.autoCrop(p);
                         added.add(p);
                     } catch (Throwable t) {
@@ -1967,7 +1954,7 @@ public final class CameraActivity extends BaseActivity {
                         failed++;
                     }
                 }
-                final int fails = failed;
+                final int fails = failed, heics = heic;
                 app.ui(new Runnable() {
                     @Override
                     public void run() {
@@ -1980,7 +1967,9 @@ public final class CameraActivity extends BaseActivity {
                         for (Page p : added) target.pages.add(p);
                         target.save();
                         refreshPagesButton();
-                        if (fails > 0) Toast.makeText(CameraActivity.this, fails + " file(s) could not be opened as images", Toast.LENGTH_LONG).show();
+                        if (heics > 0) Toast.makeText(CameraActivity.this, heics + (heics == 1 ? " HEIC photo" : " HEIC photos")
+                                + " could not be opened: HEIC needs Android 9 or newer. Save it as JPEG first (most gallery apps can).", Toast.LENGTH_LONG).show();
+                        else if (fails > 0) Toast.makeText(CameraActivity.this, fails + " file(s) could not be opened as images", Toast.LENGTH_LONG).show();
                         // open the first imported photo in the editor (crop mode); swipe for the rest
                         if (!added.isEmpty()) {
                             if (addMode) finishAdd(added.get(0).id);
@@ -1990,24 +1979,6 @@ public final class CameraActivity extends BaseActivity {
                 });
             }
         });
-    }
-
-    /** Largest file accepted from the gallery or another app (a 200 MP photo is about 60 MB). */
-    private static final long MAX_IMPORT_BYTES = 150L << 20;
-
-    /**
-     * True for a file:// address inside this app's own storage. Another app could otherwise "share"
-     * one of our private files (another scan, settings) into a new scan and get it shown or exported.
-     */
-    private boolean isOwnFile(Uri u) {
-        if (!"file".equals(u.getScheme()) || u.getPath() == null) return false;
-        try {
-            String p = new File(u.getPath()).getCanonicalPath();
-            String own = new File(getApplicationInfo().dataDir).getCanonicalPath();
-            return p.startsWith(own + File.separator) || p.startsWith(getFilesDir().getParentFile().getCanonicalPath() + File.separator);
-        } catch (IOException e) {
-            return true;
-        }
     }
 
     AlertDialog progressDialog(String msg) {

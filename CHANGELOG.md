@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com). `versionCode` is shown i
 
 ## [Unreleased]
 <!-- Add changes here as you make them; move them under a new version when you release. -->
+### Fixed
+- **Anonymised areas could slide off a name after re-cropping.** Areas are placed on the finished page, so changing the crop afterwards left them where they were. They now move with the crop and stay over the same names and IDs; an area the new crop leaves out is removed, and a message tells you.
+- **Photos shared in from another app could end up inside a saved scan** that was open for editing. Sharing now always starts (or adds to) a new scan.
+- Large anonymised areas get a stronger blur or bigger pixel blocks, so large print is not left readable.
+- Imports clean up after themselves on errors, refuse files over 150 MB and say clearly when a HEIC photo needs Android 9 or newer.
+- Saved scans whose list entry was lost (for example if the app was closed in the middle of saving) appear again as "Recovered scan" instead of staying hidden.
+- Less work on the screen's thread when saving edits, after a retake of a saved scan, and when auto-delete removes scans from Settings.
+- The camera records the focal length of the lens actually used for each shot, for phones that switch lenses.
+
+### Added
+- **Password-protected backups.** Export scans can encrypt the backup with a password (AES-256). Import asks for it.
+- **Film and paper sizes for crops** (Crop > Film size): 14 × 17 in, 35 × 43 cm, 14 × 14 in, 11 × 14 in, 10 × 12 in, 24 × 30 cm, 8 × 10 in, 18 × 24 cm, A4 and Letter. Useful for photos without lens details, such as images forwarded through messaging apps.
+- **Hide scans from recent apps** (Settings > Saving): a blank screen in the app switcher, and no screenshots.
+
+### Changed
+- Scans are excluded from Android's cloud backup and from phone-to-phone transfer (Android 12 and newer ignored the old setting for transfer). Use Export scans to move them.
+- Shared copies are deleted from the app's cache after a day.
+- PDFs no longer carry the scan's name inside the file; titles given keep non-English letters.
+- Tests now fail the build when a check fails, run on every push, and the release workflow builds before the signing key is on the runner.
 
 ## [1.11.2] (17) - 2026-12-19
 ### Fixed
