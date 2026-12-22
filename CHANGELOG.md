@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). `versionCode` is shown i
 
 ## [Unreleased]
 <!-- Add changes here as you make them; move them under a new version when you release. -->
+
+## [1.12.0] (18) - 2026-12-22
 ### Fixed
 - **Anonymised areas could slide off a name after re-cropping.** Areas are placed on the finished page, so changing the crop afterwards left them where they were. They now move with the crop and stay over the same names and IDs; an area the new crop leaves out is removed, and a message tells you.
 - **Photos shared in from another app could end up inside a saved scan** that was open for editing. Sharing now always starts (or adds to) a new scan.
