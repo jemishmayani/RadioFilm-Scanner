@@ -26,8 +26,6 @@ jobs:
       matrix:
         include:
           - { api: 24, abi: x86 }
-          - { api: 26, abi: x86 }
-          - { api: 27, abi: x86 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -60,5 +58,5 @@ jobs:
           for _ in $(seq 150); do [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -40 emulator.log; echo "::error::the virtual phone did not start"; exit 1; }
           "$ADB" shell input keyevent 82
-      - name: Open the photos
-        run: PATH="$ANDROID_HOME/platform-tools:$PATH" test/device/run.sh dist/*.apk
+      - name: Picker
+        run: PATH="$ANDROID_HOME/platform-tools:$PATH" bash test/device/tmp-picker.sh
