@@ -36,7 +36,7 @@ Every feature is available in both. Switch any time in **Settings > Appearance >
 - **Live edge detection** with an outline that glides smoothly with the page, plus optional **auto-capture** with a "HOLD STEADY" prompt and a ring that fills as the shot steadies.
 - **Single or Batch mode.** Review each photo right away, or shoot a stack of films and review at the end.
 - Tap to focus, flash off / auto / on / torch, framing grid. **Volume buttons work as the shutter** (can be turned off).
-- **Import** one or many photos from the gallery, or share images into the app from any other app.
+- **Import** one or many photos from the gallery, or share images into the app from any other app. HEIC photos (the iPhone's format) work on every supported version; Android 7 to 8.1 cannot open them, so there the app does it with the phone's own video decoder.
 - **Tablets** turn freely with a landscape camera layout, without restarting the camera; phones stay in portrait.
 
 ### Crop and edit (one full-screen editor)
@@ -136,7 +136,9 @@ The image-processing core is plain Java and is tested on the desktop:
 ./test/run-tests.sh
 ```
 
-Every test fails the run (and CI) when a check fails. They cover edge detection, corner and edge snapping, aspect-ratio estimation, filters, viewfinder orientation maths for phones and tablets, the anonymise effects, PDF page and layout geometry, Saved scans search and date filters (including day, month and year boundaries), the PDF writer's file structure, password-protected backups (including wrong passwords and damaged files), anonymised areas following a new crop, standard film sizes, and a pixel-by-pixel check that the memory-saving strip renderer matches a single-piece render exactly.
+Every test fails the run (and CI) when a check fails. They cover edge detection, corner and edge snapping, aspect-ratio estimation, filters, viewfinder orientation maths for phones and tablets, the anonymise effects, PDF page and layout geometry, Saved scans search and date filters (including day, month and year boundaries), the PDF writer's file structure, password-protected backups (including wrong passwords and damaged files), anonymised areas following a new crop, standard film sizes, reading HEIC photos (tiles, turning, colour coding and 6,000 damaged files), and a pixel-by-pixel check that the memory-saving strip renderer matches a single-piece render exactly.
+
+Opening HEIC photos needs a phone's decoder, so `test/device/run.sh` tests that on a connected phone or emulator; the `heic-device` workflow runs it on virtual phones with Android 7, 8 and 8.1.
 
 ## Project structure
 
@@ -144,13 +146,13 @@ Every test fails the run (and CI) when a check fails. They cover edge detection,
 AndroidManifest.xml
 build.sh                     build + sign without Gradle (APK, or --play for the .aab)
 src/com/filmscan/core/       pure-Java imaging: edge detection, snapping, perspective,
-                             filters, anonymise effects, PDF writer
+                             filters, anonymise effects, PDF writer, HEIC file reader
                              and page/layout geometry (desktop-testable)
 src/com/filmscan/app/        Android app: camera, editor, rearrange, saved scans,
                              settings, name suggestions, export, PDF options,
                              layout, about
 res/                         vector icons, two launcher icons, themes, animations
-test/                        desktop tests
+test/                        desktop tests, and test/device for a phone or emulator
 docs/RELEASING.md            versioning and release checklist
 CHANGELOG.md                 what changed in each version
 ```

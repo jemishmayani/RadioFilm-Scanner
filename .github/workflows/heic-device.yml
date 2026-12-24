@@ -1,0 +1,64 @@
+# Opens HEIC photos on virtual phones with Android 7, 8 and 8.1, which cannot be relied on to do it
+# by themselves. Runs when that part of the app changes on a review branch, or by hand.
+name: heic-device
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'src/com/filmscan/app/HeicPhoto.java'
+      - 'src/com/filmscan/app/PhotoImport.java'
+      - 'src/com/filmscan/core/Heif.java'
+      - 'src/com/filmscan/core/HevcSps.java'
+      - 'src/com/filmscan/core/YuvPhoto.java'
+      - 'src/com/filmscan/core/ExifLite.java'
+      - 'test/heic/**'
+      - 'test/device/**'
+      - '.github/workflows/heic-device.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 24, abi: x86 }
+          - { api: 26, abi: x86 }
+          - { api: 27, abi: x86 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '17' }
+      - name: Test APK
+        run: |
+          set -euo pipefail
+          T="$(sed -n 's/.*android:targetSdkVersion="\([0-9]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -f "$ANDROID_HOME/platforms/android-$T/android.jar" ] || "$SM" "platforms;android-$T" >/dev/null
+          sed -i 's/android:authorities="com.filmscan.app.share"/android:authorities="com.filmscan.app.test.share"/' AndroidManifest.xml
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias test -keyalg RSA -keysize 2048 -validity 30 \
+            -storepass testtest -keypass testtest -dname "CN=RadioFilm test build" >/dev/null
+          printf 'KEYSTORE=%s\nKEY_ALIAS=test\nKEYSTORE_PASSWORD=testtest\n' "$RUNNER_TEMP/test.jks" > signing.env
+          RENAME_PACKAGE=com.filmscan.app.test ./build.sh
+      - name: Virtual phone
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          BIN="$ANDROID_HOME/cmdline-tools/latest/bin"
+          IMG="system-images;android-${{ matrix.api }};default;${{ matrix.abi }}"
+          for try in 1 2 3; do "$BIN/sdkmanager" emulator platform-tools "$IMG" > sdk.log 2>&1 && break; tail -5 sdk.log; [ $try -lt 3 ]; sleep 5; done
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"   # or the two tools look in different places
+          echo no | "$BIN/avdmanager" create avd -n phone -k "$IMG" -d pixel --force >/dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 2048 \
+            -gpu swiftshader_indirect -camera-back emulated > emulator.log 2>&1 &
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          timeout 120 "$ADB" wait-for-device || { cat emulator.log; echo "::error::the virtual phone did not start"; exit 1; }
+          for _ in $(seq 150); do [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+          [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -40 emulator.log; echo "::error::the virtual phone did not start"; exit 1; }
+          "$ADB" shell input keyevent 82
+      - name: Open the photos
+        run: PATH="$ANDROID_HOME/platform-tools:$PATH" test/device/run.sh dist/*.apk

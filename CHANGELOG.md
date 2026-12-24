@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com). `versionCode` is shown i
 
 ## [Unreleased]
 <!-- Add changes here as you make them; move them under a new version when you release. -->
+### Added
+- **HEIC photos open on Android 7 to 8.1**, for example photos sent from an iPhone. Those versions of Android cannot open HEIC by themselves, so the app now takes the file apart and has the phone's own video decoder decode it. No library and no permission was added. The photo keeps its full size, orientation, colours and lens details, and is kept in the scan as a high-quality JPEG. HEIC photos in a scan backup from a newer phone work too.
+- On those phones the photo picker no longer greys out HEIC files.
+
+### Changed
+- If a HEIC photo is of a kind the phone cannot read (10-bit HDR photos, mostly), a message says so and tells you how to get it as JPEG.
 
 ## [1.12.0] (18) - 2026-12-22
 ### Fixed

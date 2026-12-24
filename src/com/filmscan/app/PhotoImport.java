@@ -3,6 +3,8 @@ package com.filmscan.app;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
+import android.util.Log;
+import com.filmscan.core.Heif;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -15,6 +17,48 @@ final class PhotoImport {
 
     /** Largest file accepted (a 200 MP photo is about 60 MB). */
     static final long MAX_BYTES = 150L << 20;
+
+    /**
+     * Copies a photo into {@code target} and works out its size, turning and crop. On Android 7 to 8.1,
+     * which cannot be relied on for HEIC, such a photo is turned into a JPEG on the way in. Returns null if
+     * the file is not a photo; throws CannotOpenHeic when it is a HEIC photo that could not be read.
+     */
+    static Page load(Context c, Session target, Uri from) throws IOException {
+        ContentResolver cr = c.getContentResolver();
+        if (isOwnFile(c, from)) return null;
+        File f = target.newImageFile(extension(cr.getType(from)));
+        if (!copy(cr, from, f)) return null;
+        Page p = new Page();
+        p.id = Session.newId();
+        p.file = f.getPath();
+        p.filter = com.filmscan.core.Filters.ORIGINAL;
+        boolean keep = false;
+        try {
+            // Android 8.1 opens some HEIC photos and not others, so before 9 the app always does it itself
+            boolean own = HeicPhoto.needed(f);
+            if (own || !Imaging.probe(p)) {
+                if (!Heif.isHeif(f)) return null;
+                File jpeg = target.newImageFile(".jpg");
+                try {
+                    HeicPhoto.toJpeg(f, jpeg);
+                    f.delete();
+                    f = jpeg;
+                    p.file = f.getPath();
+                } catch (IOException e) {
+                    Log.w("FilmScan", "HEIC import", e);
+                }
+                if (!Imaging.probe(p)) throw new CannotOpenHeic();
+            }
+            Imaging.autoCrop(p);
+            keep = true;
+            return p;
+        } finally {
+            if (!keep) f.delete();
+        }
+    }
+
+    /** A HEIC photo of a kind this phone cannot decode. */
+    static final class CannotOpenHeic extends IOException { }
 
     static String extension(String mime) {
         if (mime == null) return ".jpg";

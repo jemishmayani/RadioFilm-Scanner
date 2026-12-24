@@ -1883,6 +1883,9 @@ public final class CameraActivity extends BaseActivity {
         i.setType("image/*");
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, retakePage == 0);
+        // Android 7 to 8.1 does not know the .heic name, so its file list greys those photos out as "unknown files"
+        if (android.os.Build.VERSION.SDK_INT < 28)
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/octet-stream"});
         try {
             startActivityForResult(Intent.createChooser(i, "Choose film photos"), REQ_IMPORT);
         } catch (ActivityNotFoundException e) {
@@ -1934,21 +1937,11 @@ public final class CameraActivity extends BaseActivity {
                         @Override public void run() { setProgress(dlg, "Importing photo " + num + " of " + uris.size() + "…", num - 1, uris.size()); }
                     });
                     try {
-                        String ext = PhotoImport.extension(getContentResolver().getType(u));
-                        if (PhotoImport.isOwnFile(CameraActivity.this, u)) { failed++; continue; }
-                        File f = target.newImageFile(ext);
-                        if (!PhotoImport.copy(getContentResolver(), u, f)) { failed++; continue; }
-                        Page p = new Page();
-                        p.id = Session.newId();
-                        p.file = f.getPath();
-                        p.filter = com.filmscan.core.Filters.ORIGINAL;
-                        if (!Imaging.probe(p)) {
-                            f.delete(); failed++;
-                            if (".heic".equals(ext) && android.os.Build.VERSION.SDK_INT < 28) heic++;
-                            continue;
-                        }
-                        Imaging.autoCrop(p);
+                        Page p = PhotoImport.load(CameraActivity.this, target, u);
+                        if (p == null) { failed++; continue; }
                         added.add(p);
+                    } catch (PhotoImport.CannotOpenHeic e) {
+                        failed++; heic++;
                     } catch (Throwable t) {
                         Log.w(TAG, "import", t);
                         failed++;
@@ -1967,9 +1960,12 @@ public final class CameraActivity extends BaseActivity {
                         for (Page p : added) target.pages.add(p);
                         target.save();
                         refreshPagesButton();
-                        if (heics > 0) Toast.makeText(CameraActivity.this, heics + (heics == 1 ? " HEIC photo" : " HEIC photos")
-                                + " could not be opened: HEIC needs Android 9 or newer. Save it as JPEG first (most gallery apps can).", Toast.LENGTH_LONG).show();
-                        else if (fails > 0) Toast.makeText(CameraActivity.this, fails + " file(s) could not be opened as images", Toast.LENGTH_LONG).show();
+                        String problem = importProblem(fails, heics);
+                        // steps to follow need a message that stays; next to imported photos a short one will do
+                        if (heics > 0 && added.isEmpty() && !isFinishing()) new AlertDialog.Builder(CameraActivity.this)
+                                .setTitle(heics == 1 ? "This photo can't be opened here" : "These photos can't be opened here")
+                                .setMessage(problem).setPositiveButton("OK", null).show();
+                        else if (fails > 0) Toast.makeText(CameraActivity.this, problem, Toast.LENGTH_LONG).show();
                         // open the first imported photo in the editor (crop mode); swipe for the rest
                         if (!added.isEmpty()) {
                             if (addMode) finishAdd(added.get(0).id);
@@ -1979,6 +1975,15 @@ public final class CameraActivity extends BaseActivity {
                 });
             }
         });
+    }
+
+    /** What to tell the user when {@code failed} files were not imported, {@code heic} of them HEIC photos. */
+    static String importProblem(int failed, int heic) {
+        if (heic == 0) return failed + " file(s) could not be opened as images";
+        String s = (heic == 1 ? "1 HEIC photo is" : heic + " HEIC photos are") + " of a kind this phone can't read. "
+                + "Send " + (heic == 1 ? "it" : "them") + " again as JPEG. On an iPhone: Settings > Camera > Formats > Most Compatible "
+                + "makes new photos JPEG. On other phones, turn off HEIF or high-efficiency photos in the camera's settings.";
+        return failed > heic ? s + " " + (failed - heic) + " other file(s) could not be opened as images." : s;
     }
 
     AlertDialog progressDialog(String msg) {

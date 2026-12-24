@@ -359,13 +359,15 @@ final class ScanArchive {
                 if (parts.length != 3 || !parts[0].equals("scans") || !safeId(parts[1]) || !safeFile(parts[2])) continue;
                 File d = new File(stage, parts[1]);
                 d.mkdirs();
-                OutputStream o = new FileOutputStream(new File(d, parts[2]));
+                File restored = new File(d, parts[2]);
+                OutputStream o = new FileOutputStream(restored);
                 try {
                     int r;
                     while ((r = z.read(buf)) > 0) o.write(buf, 0, r);
                 } finally {
                     o.close();
                 }
+                HeicPhoto.makeReadable(restored);
             }
             if (scans == null) throw new IOException("This file is not a scans backup from this app.");
             for (int i = 0; i < scans.length(); i++) {
